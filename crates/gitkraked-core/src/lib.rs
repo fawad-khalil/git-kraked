@@ -42,6 +42,10 @@ pub enum Error {
     /// Git couldn't sign in to the remote; `detail` is git's own message.
     #[error("Git couldn't sign in to the remote.\n\n{detail}")]
     SignIn { detail: String },
+    /// A Git hook (e.g. pre-commit) refused the commit; `output` is what it printed.
+    /// Committing again with hooks skipped (`--no-verify`) gets past it.
+    #[error("The {hook} hook stopped the commit.")]
+    HookFailed { hook: String, output: String },
     #[error("{0}")]
     Git(#[from] git2::Error),
 }

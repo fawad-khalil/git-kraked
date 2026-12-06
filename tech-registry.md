@@ -37,7 +37,7 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
 | `changes.rs` | Commit details, diffs, working status, staging files and hunks, commit/amend. |
 | `branches.rs` | List/create/checkout/rename/delete/merge branches, conflict sides, parent-branch detection. |
 | `sync.rs` | Fetch, pull, pull-from-branch, push via `git`; the shared `git_command` runner and error explanations. |
-| `tags.rs` | List tags; check one out with a detached HEAD. |
+| `tags.rs` | List tags; check one out with a detached HEAD; create (`git tag`), delete, push one or all, delete from a remote (`git push`). |
 | `ancestry.rs` | One history walk that answers ahead/behind for every pair of branch tips. |
 | `stash.rs` | Stash save/apply/pop/drop, labels in the graph. |
 | `clone.rs` | `git clone --progress`, progress parsing, cancellation. |
@@ -69,9 +69,16 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
 - **Clean-room.** Behaviour comes from Git's public documentation and observed `git`
   behaviour; nothing is taken from other Git clients.
 - **Two Git engines.** libgit2 for fast local reads and simple writes; the user's `git` for
-  fetch, pull, push, clone, cherry-pick, worktrees and `git cherry`, so credential helpers,
-  SSH config, proxies and Git's own sequencing apply. `git` runs with `GIT_TERMINAL_PROMPT=0`,
-  `GIT_EDITOR=true`, stdin closed and, on Windows, `CREATE_NO_WINDOW`.
+  commit, fetch, pull, push, clone, cherry-pick, worktrees and `git cherry`, so hooks, commit
+  signing, credential helpers, SSH config, proxies and Git's own sequencing apply. `git` runs with `GIT_TERMINAL_PROMPT=0`,
+  `GIT_EDITOR=true`, stdin closed and, on Windows, `CREATE_NO_WINDOW`. On macOS, Homebrew's
+  folders are added to `PATH` when missing, since an app opened from the Finder gets a bare one.
+- **Commits** run `git commit --file=- --cleanup=whitespace` (message on stdin, `#` lines kept),
+  so pre-commit, commit-msg and post-commit hooks run and `commit.gpgSign` (GPG or SSH) applies.
+  Git prints nothing of its own when a hook refuses, so a failure with a commit hook present is
+  reported as `HookFailed` with the hook's output; the UI shows it and offers "Commit without
+  hooks" (`--no-verify`). The app's own checks (message, staged files, conflicts, identity) still
+  run first for clearer messages.
 - **History.** Ordered TOPOLOGICAL|TIME; up to 200,000 commits loaded in the backend and paged
   to the UI 200 rows at a time; graph drawn on a canvas for visible rows only. A first-parent
   line joins an existing lane heading for the same commit, halving width on large repos.
@@ -135,11 +142,14 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
   and Mine in a rebase), both orders, Base, per-line picks (ours' picked lines, then theirs')
   and a free-text result; saving needs every conflict decided. Binary files and delete/modify
   conflicts offer whole sides only. Its styles live in `conflicts/ConflictEditor.css`.
-- **Pull safety.** Merge pulls never
-  use `--autostash`: the app finishes merges with libgit2, which would never restore Git's
-  `MERGE_AUTOSTASH`.
+- **Pull safety.** Merge pulls never use `--autostash`. (They avoided it because merges were
+  finished with libgit2, which never restores Git's `MERGE_AUTOSTASH`; merges are now finished
+  with `git commit`, which does.)
 - **Cherry-pick** applies picked commits oldest first; on conflicts it stays in progress with
   Continue and Abort; a pick that stops without conflicts is aborted.
+- **Tags.** Created with `git tag` so `tag.gpgSign` and the user's identity config apply;
+  pushed with an explicit `refs/tags/<name>` refspec so a different tag of the same name on the
+  remote is never replaced (no force). Deleting from a remote deletes there first, then here.
 - **Worktrees.** Checkout refuses a branch that's open in another worktree before touching any
   file (libgit2 would otherwise change files and only then fail).
 - **WSL.** v1 only offers "Trust this folder" (adds `safe.directory`). Full WSL support is v2.
@@ -149,6 +159,11 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
   mode, centre view) are per machine in localStorage.
 
 ## Change log
+
+### 2026-12-06 — Commits through `git`
+- Commits, amends and finished merges run `git commit`, so Git hooks run and signed commits
+  (GPG or SSH) work. A hook that refuses shows its output, with "Commit without hooks".
+- A signing failure explains that `commit.gpgSign` is on and shows Git's message.
 
 ### 2026-12-06 — Rebase conflicts
 - A rebase pull that conflicts no longer undoes itself: resolve the files, then Continue

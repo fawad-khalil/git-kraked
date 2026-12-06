@@ -17,6 +17,7 @@ enum CommandError {
     NoIdentity { message: String },
     NoRemote { message: String },
     SignIn { message: String },
+    HookFailed { message: String, hook: String, output: String },
     Other { message: String },
 }
 
@@ -28,6 +29,7 @@ impl From<Error> for CommandError {
             Error::NoIdentity => CommandError::NoIdentity { message },
             Error::NoRemote => CommandError::NoRemote { message },
             Error::SignIn { .. } => CommandError::SignIn { message },
+            Error::HookFailed { hook, output } => CommandError::HookFailed { message, hook, output },
             Error::Git(_) => CommandError::Other { message },
         }
     }
@@ -170,8 +172,8 @@ async fn unstage_hunk(path: String, file: String, hunk: usize) -> CommandResult<
 }
 
 #[tauri::command]
-async fn commit(path: String, message: String, amend: bool) -> CommandResult<String> {
-    Ok(changes::commit(path, &message, amend)?)
+async fn commit(path: String, message: String, amend: bool, skip_hooks: bool) -> CommandResult<String> {
+    Ok(changes::commit_with(path, &message, changes::CommitOptions { amend, skip_hooks })?)
 }
 
 #[tauri::command]
@@ -192,6 +194,31 @@ async fn list_tags(path: String) -> CommandResult<Vec<tags::Tag>> {
 #[tauri::command]
 async fn checkout_tag(path: String, name: String) -> CommandResult<()> {
     Ok(tags::checkout_tag(path, &name)?)
+}
+
+#[tauri::command]
+async fn create_tag(path: String, name: String, target: Option<String>, message: Option<String>) -> CommandResult<()> {
+    Ok(tags::create_tag(path, &name, target.as_deref(), message.as_deref())?)
+}
+
+#[tauri::command]
+async fn delete_tag(path: String, name: String) -> CommandResult<()> {
+    Ok(tags::delete_tag(path, &name)?)
+}
+
+#[tauri::command]
+async fn push_tag(path: String, name: String, remote: String) -> CommandResult<String> {
+    Ok(tags::push_tag(path, &name, &remote)?)
+}
+
+#[tauri::command]
+async fn push_all_tags(path: String, remote: String) -> CommandResult<String> {
+    Ok(tags::push_all_tags(path, &remote)?)
+}
+
+#[tauri::command]
+async fn delete_remote_tag(path: String, name: String, remote: String) -> CommandResult<String> {
+    Ok(tags::delete_remote_tag(path, &name, &remote)?)
 }
 
 #[tauri::command]
@@ -423,6 +450,11 @@ pub fn run() {
             checkout_branch,
             list_tags,
             checkout_tag,
+            create_tag,
+            delete_tag,
+            push_tag,
+            push_all_tags,
+            delete_remote_tag,
             checkout_remote_branch,
             rename_branch,
             delete_branch,

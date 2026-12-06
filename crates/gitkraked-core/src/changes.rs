@@ -2,7 +2,9 @@
 //! (whole files or single hunks), and committing.
 
 use std::cell::Cell;
+use std::io::Write;
 use std::path::Path;
+use std::process::Stdio;
 
 use git2::{
     ApplyLocation, ApplyOptions, Delta, Diff, DiffFindOptions, DiffOptions, Patch, Repository,
@@ -10,7 +12,8 @@ use git2::{
 };
 use serde::Serialize;
 
-use crate::{CommitInfo, Result, commit_info, discover, lossy};
+use crate::sync::{git, git_command, spawn_error};
+use crate::{CommitInfo, Error, Result, commit_info, discover, lossy};
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
@@ -331,9 +334,25 @@ fn apply_one_hunk(repo: &Repository, diff: &Diff, wanted: usize) -> Result<()> {
 
 /// Commits the index. With `amend`, replaces the HEAD commit instead (keeping its
 /// author). Completes a pending merge with the merged commits as extra parents.
-/// Returns the new commit's id. Git hooks are not run.
+/// Returns the new commit's id. Runs `git commit`, so hooks and signing apply.
 pub fn commit(path: impl AsRef<Path>, message: &str, amend: bool) -> Result<String> {
-    let mut repo = discover(path.as_ref())?;
+    commit_with(path, message, CommitOptions { amend, skip_hooks: false })
+}
+
+/// How [`commit_with`] commits.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CommitOptions {
+    /// Replace the HEAD commit instead of adding one.
+    pub amend: bool,
+    /// `git commit --no-verify`: skip the pre-commit and commit-msg hooks.
+    pub skip_hooks: bool,
+}
+
+/// [`commit`] with every option. Runs `git commit` rather than libgit2 so the user's hooks
+/// (pre-commit, commit-msg, …) run and `commit.gpgSign` (GPG or SSH) is honoured. A hook
+/// that refuses the commit gives [`Error::HookFailed`] with what the hook printed.
+pub fn commit_with(path: impl AsRef<Path>, message: &str, options: CommitOptions) -> Result<String> {
+    let repo = discover(path.as_ref())?;
     if matches!(repo.state(), RepositoryState::CherryPick | RepositoryState::CherryPickSequence) {
         return Err(git2::Error::from_str(
             "a cherry-pick is in progress; stage the resolved files and press Continue cherry-pick",
@@ -347,50 +366,94 @@ pub fn commit(path: impl AsRef<Path>, message: &str, amend: bool) -> Result<Stri
         .into());
     }
     let merging = repo.state() == RepositoryState::Merge;
-    let mut merged = Vec::new();
-    if merging {
-        repo.mergehead_foreach(|oid| {
-            merged.push(*oid);
-            true
-        })?;
-    }
 
     let message = message.trim();
     if message.is_empty() {
         return Err(git2::Error::from_str("write a commit message first").into());
     }
-    let signature = crate::identity::signature(&repo)?;
-    if !amend && !merging && staged_diff(&repo, None)?.deltas().len() == 0 {
+    crate::identity::signature(&repo)?;
+    if !options.amend && !merging && staged_diff(&repo, None)?.deltas().len() == 0 {
         return Err(git2::Error::from_str("nothing is staged to commit").into());
     }
-
-    let mut index = repo.index()?;
-    if index.has_conflicts() {
+    if repo.index()?.has_conflicts() {
         return Err(git2::Error::from_str("resolve the conflicted files before committing").into());
     }
-    let tree = repo.find_tree(index.write_tree()?)?;
-    let head = match repo.head() {
-        Ok(head) => Some(head.peel_to_commit()?),
-        Err(e) if e.code() == git2::ErrorCode::UnbornBranch => None,
-        Err(e) => return Err(e.into()),
-    };
-
-    let id = if amend {
-        let head = head.ok_or_else(|| git2::Error::from_str("there is no commit to amend yet"))?;
-        head.amend(Some("HEAD"), None, Some(&signature), None, Some(message), Some(&tree))?
-    } else {
-        let mut parents: Vec<git2::Commit> = head.into_iter().collect();
-        for oid in merged {
-            parents.push(repo.find_commit(oid)?);
-        }
-        let parents = parents.iter().collect::<Vec<_>>();
-        repo.commit(Some("HEAD"), &signature, &signature, message, &tree, &parents)?
-    };
-
-    if merging {
-        repo.cleanup_state()?;
+    if options.amend && repo.head().is_err() {
+        return Err(git2::Error::from_str("there is no commit to amend yet").into());
     }
+    let dir = workdir(&repo)?.to_path_buf();
+
+    // The message goes in on stdin, exactly as written: `whitespace` keeps lines that
+    // start with '#', which the default `strip` (or a user's commit.cleanup) would drop.
+    let mut args = vec!["commit", "--file=-", "--cleanup=whitespace"];
+    if options.amend {
+        args.push("--amend");
+    }
+    if options.skip_hooks {
+        args.push("--no-verify");
+    }
+    let mut child = git_command(&dir, &args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(spawn_error)?;
+    if let Some(mut stdin) = child.stdin.take() {
+        // A hook that fails early can close the pipe; git's exit status tells the story.
+        let _ = stdin.write_all(message.as_bytes());
+    }
+    let output = child.wait_with_output().map_err(spawn_error)?;
+    if !output.status.success() {
+        let printed = format!("{}{}", lossy(&output.stdout), lossy(&output.stderr));
+        return Err(commit_failure(&repo, &printed, options.skip_hooks));
+    }
+
+    let repo = discover(&dir)?;
+    let id = repo.head()?.peel_to_commit()?.id();
     Ok(id.to_string())
+}
+
+/// Why `git commit` failed, from what it (and any hook) printed.
+fn commit_failure(repo: &Repository, printed: &str, skipped_hooks: bool) -> Error {
+    let lower = printed.to_lowercase();
+    let detail = printed.trim();
+    if lower.contains("please tell me who you are") || lower.contains("identity unknown") {
+        Error::NoIdentity
+    } else if lower.contains("failed to sign") || lower.contains("failed to write commit object") {
+        git2::Error::from_str(&format!(
+            "Git couldn't sign the commit. Commit signing is turned on (commit.gpgSign), so check \
+             that `git commit` works in a terminal; it may need your key's passphrase or a \
+             gpg.program / gpg.ssh.program setting.\n\n{detail}"
+        ))
+        .into()
+    } else if let Some(hook) = (!skipped_hooks).then(|| refusing_hook(repo)).flatten() {
+        Error::HookFailed { hook, output: detail.to_owned() }
+    } else {
+        git2::Error::from_str(if detail.is_empty() { "git commit failed" } else { detail }).into()
+    }
+}
+
+/// The hook that most likely refused a commit: git prints nothing of its own when one
+/// does, so this is the first commit hook that exists, in the order git runs them.
+fn refusing_hook(repo: &Repository) -> Option<String> {
+    let dir = repo.workdir().unwrap_or_else(|| repo.path());
+    let hooks = git(repo, &["rev-parse", "--git-path", "hooks"]).ok()?;
+    let hooks = dir.join(hooks.lines().next()?.trim());
+    ["pre-commit", "prepare-commit-msg", "commit-msg"]
+        .into_iter()
+        .find(|name| is_executable(&hooks.join(name)))
+        .map(str::to_owned)
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata().map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
+}
+
+#[cfg(not(unix))]
+fn is_executable(path: &Path) -> bool {
+    path.is_file()
 }
 
 fn workdir(repo: &Repository) -> Result<&Path> {
@@ -577,6 +640,147 @@ mod tests {
             summary(&details.files),
             [("a.txt", ChangeKind::Added), ("gone.txt", ChangeKind::Added)]
         );
+    }
+
+    /// Writes an executable shell-script hook (Git for Windows runs these with its own sh).
+    fn write_hook(dir: &Path, name: &str, body: &str) {
+        let path = dir.join(".git/hooks").join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
+    fn stage_change(dir: &Path, text: &str) {
+        fs::write(dir.join("a.txt"), text).unwrap();
+        stage_files(dir, &["a.txt".into()]).unwrap();
+    }
+
+    #[test]
+    fn runs_hooks_and_reports_one_that_refuses() {
+        let (dir, repo) = setup();
+        let before = repo.head().unwrap().target().unwrap();
+        write_hook(dir.path(), "pre-commit", "echo 'lint: a.txt has a problem' >&2\nexit 1");
+        stage_change(dir.path(), "changed\n");
+
+        match commit(dir.path(), "blocked", false) {
+            Err(Error::HookFailed { hook, output }) => {
+                assert_eq!(hook, "pre-commit");
+                assert!(output.contains("lint: a.txt has a problem"), "{output}");
+            }
+            other => panic!("expected a hook failure, got {other:?}"),
+        }
+        assert_eq!(repo.head().unwrap().target().unwrap(), before);
+
+        // Skipping hooks gets past it.
+        let id = commit_with(dir.path(), "anyway", CommitOptions { amend: false, skip_hooks: true }).unwrap();
+        assert_eq!(repo.head().unwrap().target().unwrap().to_string(), id);
+    }
+
+    #[test]
+    fn commit_msg_hook_can_rewrite_the_message() {
+        let (dir, repo) = setup();
+        write_hook(dir.path(), "commit-msg", "printf '\\nSigned-off-by: Hook <hook@example.com>\\n' >> \"$1\"");
+        write_hook(dir.path(), "post-commit", "touch post-commit-ran");
+        stage_change(dir.path(), "changed\n");
+        commit(dir.path(), "with trailer", false).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        assert!(head.message().unwrap().contains("Signed-off-by: Hook"), "{:?}", head.message());
+        assert!(dir.path().join("post-commit-ran").exists());
+    }
+
+    #[test]
+    fn keeps_the_message_as_written() {
+        let (dir, repo) = setup();
+        stage_change(dir.path(), "changed\n");
+        commit(dir.path(), "  Fix #12\n\n# not a comment\nbody  ", false).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.message().unwrap(), "Fix #12\n\n# not a comment\nbody\n");
+    }
+
+    #[test]
+    fn amend_keeps_the_author() {
+        let (dir, repo) = setup();
+        repo.config().unwrap().set_str("user.name", "Grace").unwrap();
+        stage_change(dir.path(), "changed\n");
+        commit(dir.path(), "first, amended", true).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.author().name().unwrap(), "Ada");
+        assert_eq!(head.committer().name().unwrap(), "Grace");
+        assert_eq!(head.parent_count(), 0);
+    }
+
+    #[test]
+    fn finishes_a_merge() {
+        let (dir, repo) = setup();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git").args(args).current_dir(dir.path()).output().unwrap();
+            assert!(out.status.success(), "{}", lossy(&out.stderr));
+        };
+        git(&["checkout", "-q", "-b", "topic"]);
+        stage_change(dir.path(), "topic\n");
+        commit(dir.path(), "on topic", false).unwrap();
+        git(&["checkout", "-q", "-"]);
+        fs::write(dir.path().join("b.txt"), "b\n").unwrap();
+        stage_files(dir.path(), &["b.txt".into()]).unwrap();
+        commit(dir.path(), "on main", false).unwrap();
+        git(&["merge", "--no-commit", "--no-ff", "topic"]);
+        assert_eq!(repo.state(), RepositoryState::Merge);
+
+        commit(dir.path(), "Merge topic", false).unwrap();
+        assert_eq!(repo.state(), RepositoryState::Clean);
+        assert_eq!(repo.head().unwrap().peel_to_commit().unwrap().parent_count(), 2);
+    }
+
+    /// A stand-in for gpg: git only needs SIG_CREATED on the status fd and a signature.
+    #[cfg(unix)]
+    fn fake_gpg(dir: &Path, works: bool) -> String {
+        let path = dir.join("fake-gpg");
+        let body = if works {
+            "cat >/dev/null\necho '[GNUPG:] SIG_CREATED D 1 8 00 0 0' >&2\n\
+             printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nZmFrZQ==\\n-----END PGP SIGNATURE-----\\n'"
+        } else {
+            "echo 'gpg: signing failed: No secret key' >&2\nexit 2"
+        };
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_str().unwrap().to_owned()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn signs_commits_when_signing_is_on() {
+        let (dir, repo) = setup();
+        let tools = TempDir::new().unwrap();
+        let mut config = repo.config().unwrap();
+        config.set_bool("commit.gpgSign", true).unwrap();
+        config.set_str("gpg.format", "openpgp").unwrap();
+        config.set_str("gpg.program", &fake_gpg(tools.path(), true)).unwrap();
+        config.set_str("user.signingKey", "ADA").unwrap();
+        stage_change(dir.path(), "signed\n");
+        let id = commit(dir.path(), "signed", false).unwrap();
+        let (signature, _) = repo.extract_signature(&git2::Oid::from_str(&id).unwrap(), None).unwrap();
+        assert!(signature.as_str().unwrap().contains("BEGIN PGP SIGNATURE"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn explains_a_signing_failure() {
+        let (dir, repo) = setup();
+        let tools = TempDir::new().unwrap();
+        let mut config = repo.config().unwrap();
+        config.set_bool("commit.gpgSign", true).unwrap();
+        config.set_str("gpg.format", "openpgp").unwrap();
+        config.set_str("gpg.program", &fake_gpg(tools.path(), false)).unwrap();
+        config.set_str("user.signingKey", "ADA").unwrap();
+        stage_change(dir.path(), "unsigned\n");
+        let message = commit(dir.path(), "unsigned", false).unwrap_err().to_string();
+        assert!(message.contains("couldn't sign the commit"), "{message}");
+        assert!(message.contains("No secret key"), "{message}");
     }
 
     #[test]

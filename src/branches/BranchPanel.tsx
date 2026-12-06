@@ -6,6 +6,10 @@ import {
   Tag,
   Worktree,
   checkoutTag,
+  deleteRemoteTag,
+  deleteTag,
+  pushAllTags,
+  pushTag,
   pruneWorktrees,
   removeWorktree,
   stashApply,
@@ -22,7 +26,7 @@ import {
 } from "../api";
 import { setPref } from "../prefs";
 import { Section } from "../ui/Section";
-import { confirmDialog } from "../ui/dialogs";
+import { chooseDialog, confirmDialog } from "../ui/dialogs";
 import { ListFilter, matchesFilter } from "../ui/ListFilter";
 import { folderName } from "../format";
 import { addRemoteDialog } from "../repos/fixes";
@@ -34,6 +38,8 @@ interface Props {
   stashes: StashEntry[];
   worktrees: Worktree[];
   tags: Tag[];
+  /** Opens the new-tag dialog for the current commit. */
+  onNewTag: () => void;
   /** Opens the cherry-pick picker on this branch's commits. */
   onCherryPick: (branch: string) => void;
   /** Switches the window to another worktree's folder. */
@@ -58,7 +64,7 @@ const MERGE_MESSAGES: Record<MergeResult, (name: string, into: string) => string
 };
 
 /** The sidebar: local and remote branches, with checkout, create, rename, delete and merge. */
-export function BranchPanel({ repoPath, branches, stashes, worktrees, tags, onCherryPick, onOpenRepo, runTask, onChanged, onNotice }: Props) {
+export function BranchPanel({ repoPath, branches, stashes, worktrees, tags, onNewTag, onCherryPick, onOpenRepo, runTask, onChanged, onNotice }: Props) {
   const [menu, setMenu] = useState<{ name: string; remote: boolean; x: number; y: number } | null>(null);
   const [stashMenu, setStashMenu] = useState<{ index: number; x: number; y: number } | null>(null);
   const [worktreeMenu, setWorktreeMenu] = useState<{ worktree: Worktree; x: number; y: number } | null>(null);
@@ -132,6 +138,67 @@ export function BranchPanel({ repoPath, branches, stashes, worktrees, tags, onCh
     });
     if (!sure) return;
     run(() => stashDrop(repoPath, index), "Deleting the stash…", true);
+  }
+
+  /** The remote to use: the only one, or the one the user picks. Null when cancelled. */
+  async function pickRemote(title: string, message: string): Promise<string | null> {
+    if (remotes.length <= 1) return remotes[0] ?? null;
+    return chooseDialog<string | null>({
+      title,
+      message,
+      dismissValue: null,
+      actions: [
+        { label: "Cancel", value: null },
+        ...remotes.map((r) => ({ label: r, value: r, primary: r === "origin" })),
+      ],
+    });
+  }
+
+  async function pushTagNamed(name: string) {
+    const remote = await pickRemote(`Push ${name} to which remote?`, `Pushing shares the tag ${name} with everyone who uses the remote.`);
+    if (remote) run(async () => (await pushTag(repoPath, name, remote), `Pushed ${name} to ${remote}.`), `Pushing ${name}…`, true);
+  }
+
+  async function pushEveryTag() {
+    const remote = await pickRemote("Push all tags to which remote?", "Tags the remote doesn't have yet are pushed.");
+    if (remote)
+      run(async () => (await pushAllTags(repoPath, remote), `Pushed all tags to ${remote}.`), `Pushing tags to ${remote}…`, true);
+  }
+
+  async function removeTag(name: string) {
+    const remote = remotes.includes("origin") ? "origin" : remotes[0];
+    type Choice = "local" | "remote" | null;
+    const choice = await chooseDialog<Choice>({
+      title: `Delete the tag ${name}?`,
+      message: remote
+        ? `Only the tag goes; its commit stays. If you've pushed it, you can delete it from ${remotes.length > 1 ? "a remote" : remote} too, so it's gone for everyone.`
+        : "Only the tag goes; its commit stays.",
+      tone: "danger",
+      dismissValue: null,
+      actions: [
+        { label: "Cancel", value: null },
+        ...(remote
+          ? [{ label: remotes.length > 1 ? "Delete here and from a remote…" : `Delete here and from ${remote}`, value: "remote" as Choice, danger: true }]
+          : []),
+        { label: "Delete here", value: "local", primary: true, danger: true },
+      ],
+    });
+    if (!choice) return;
+    let from: string | null = null;
+    if (choice === "remote") {
+      from = await pickRemote(`Delete ${name} from which remote?`, `The tag ${name} is deleted there and here.`);
+      if (!from) return;
+    }
+    run(
+      async () => {
+        // The remote first: if that fails, the local tag is still there to try again with.
+        if (from) await deleteRemoteTag(repoPath, name, from);
+        await deleteTag(repoPath, name);
+        return from ? `Deleted ${name} here and from ${from}.` : `Deleted ${name}.`;
+      },
+      `Deleting ${name}…`,
+      true,
+    );
   }
 
   async function newRemote() {
@@ -367,42 +434,57 @@ export function BranchPanel({ repoPath, branches, stashes, worktrees, tags, onCh
         ))}
       </Section>
 
-      {tags.length > 0 && (
-        <Section id="tags" heading="h2" title={`Tags (${tags.length})`}>
-          {tags.length > 1 && <ListFilter value={tagQuery} onChange={setTagQuery} placeholder="Filter tags" />}
-          <ul>
-            {shownTags.map((t) => (
-              <li
-                key={t.name}
-                className="tag-item"
-                title={`${t.name}${t.message ? `: ${t.message}` : ""}. Double-click to check out.`}
-                onDoubleClick={() => checkoutTagNamed(t.name)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
+      <Section
+        id="tags"
+        heading="h2"
+        title={tags.length ? `Tags (${tags.length})` : "Tags"}
+        actions={
+          <>
+            {tags.length > 0 && remotes.length > 0 && (
+              <button className="small" disabled={busy} title="Push every tag the remote doesn't have yet" onClick={pushEveryTag}>
+                Push all
+              </button>
+            )}
+            <button className="small" disabled={busy} title="Tag the current commit" onClick={onNewTag}>
+              New
+            </button>
+          </>
+        }
+      >
+        {tags.length === 0 && <p className="muted no-match">No tags yet. Tag a release with New, or right-click a commit.</p>}
+        {tags.length > 1 && <ListFilter value={tagQuery} onChange={setTagQuery} placeholder="Filter tags" />}
+        <ul>
+          {shownTags.map((t) => (
+            <li
+              key={t.name}
+              className="tag-item"
+              title={`${t.name}${t.message ? `: ${t.message}` : ""}. Double-click to check out.`}
+              onDoubleClick={() => checkoutTagNamed(t.name)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setTagMenu({ tag: t, x: e.clientX, y: e.clientY });
+              }}
+            >
+              <span className="tag-icon" aria-hidden>
+                ◆
+              </span>
+              <span className="branch-name">{t.name}</span>
+              <button
+                className="menu-button"
+                title="Tag actions"
+                onClick={(e) => {
                   e.stopPropagation();
                   setTagMenu({ tag: t, x: e.clientX, y: e.clientY });
                 }}
               >
-                <span className="tag-icon" aria-hidden>
-                  ◆
-                </span>
-                <span className="branch-name">{t.name}</span>
-                <button
-                  className="menu-button"
-                  title="Tag actions"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setTagMenu({ tag: t, x: e.clientX, y: e.clientY });
-                  }}
-                >
-                  ⋯
-                </button>
-              </li>
-            ))}
-            {shownTags.length === 0 && <li className="muted no-match">No tags match.</li>}
-          </ul>
-        </Section>
-      )}
+                ⋯
+              </button>
+            </li>
+          ))}
+          {tags.length > 0 && shownTags.length === 0 && <li className="muted no-match">No tags match.</li>}
+        </ul>
+      </Section>
 
       {stashes.length > 0 && (
         <Section id="stashes" heading="h2" title={`Stashes (${stashes.length})`}>
@@ -531,6 +613,11 @@ export function BranchPanel({ repoPath, branches, stashes, worktrees, tags, onCh
           >
             Create a branch here…
           </li>
+          {remotes.length > 0 && (
+            <li onClick={() => (setTagMenu(null), pushTagNamed(tagMenu.tag.name))}>
+              {remotes.length > 1 ? "Push to a remote…" : `Push to ${remotes[0]}`}
+            </li>
+          )}
           <li
             onClick={() => {
               setTagMenu(null);
@@ -539,6 +626,9 @@ export function BranchPanel({ repoPath, branches, stashes, worktrees, tags, onCh
             }}
           >
             Copy name
+          </li>
+          <li className="danger" onClick={() => (setTagMenu(null), removeTag(tagMenu.tag.name))}>
+            Delete…
           </li>
         </ul>
       )}

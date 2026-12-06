@@ -68,6 +68,10 @@ pub(crate) fn git_command(dir: &Path, args: &[&str]) -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         // Never open an editor: merges, rebases and cherry-picks keep their messages.
         .env("GIT_EDITOR", "true");
+    #[cfg(target_os = "macos")]
+    if let Some(path) = macos_path() {
+        command.env("PATH", path);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -76,6 +80,24 @@ pub(crate) fn git_command(dir: &Path, args: &[&str]) -> Command {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     command
+}
+
+/// An app opened from the Finder or Dock gets a bare PATH (/usr/bin:/bin:/usr/sbin:/sbin),
+/// so hooks calling Homebrew tools (node, npx, pre-commit) and Homebrew's gpg for commit
+/// signing aren't found. Adds Homebrew's folders when they're missing.
+#[cfg(target_os = "macos")]
+fn macos_path() -> Option<std::ffi::OsString> {
+    let current = std::env::var_os("PATH").unwrap_or_default();
+    let mut dirs: Vec<std::path::PathBuf> = std::env::split_paths(&current).collect();
+    let mut added = false;
+    for extra in ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin"] {
+        let extra = std::path::PathBuf::from(extra);
+        if extra.is_dir() && !dirs.contains(&extra) {
+            dirs.push(extra);
+            added = true;
+        }
+    }
+    if added { std::env::join_paths(dirs).ok() } else { None }
 }
 
 pub(crate) fn spawn_error(e: std::io::Error) -> crate::Error {
