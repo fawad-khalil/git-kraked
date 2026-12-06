@@ -1,9 +1,14 @@
 name: Release
 
+# Every push to master releases, once the tests and all three builds pass. The version is
+# worked out from the commit messages since the last v* tag (conventional commits, as in
+# DesktopCleaner): "feat:" -> minor, "type!:" or "BREAKING CHANGE" -> major (a minor bump while
+# the major is 0), anything else -> patch. Merge commits count their PR title, so start PR titles
+# with "feat:" or "fix:". The version is stamped into the build only; tags are the source of
+# truth and nothing is committed back.
 on:
   push:
     branches: [master]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -20,33 +25,59 @@ jobs:
     runs-on: ubuntu-22.04
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
       release: ${{ steps.version.outputs.release }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags and history, to find the last release
 
-      # The release is tagged v<version> from tauri.conf.json. A pushed tag must match it.
-      # A push to master releases only when that tag doesn't exist yet, so bumping the
-      # version is what makes a new release; other pushes just run the tests.
-      - name: Check the version
+      - name: Work out the next version
         id: version
         shell: bash
         run: |
-          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          tag="v$version"
-          release=true
-          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in src-tauri/tauri.conf.json (expected $tag)."
-            exit 1
-          fi
-          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_TYPE" = "branch" ] \
-            && [ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
-            echo "$tag is already tagged. Bump the version in tauri.conf.json to release again."
-            release=false
+          set -euo pipefail
+          # Highest version tag reachable from this commit.
+          last=$(git tag --merged HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)
+          if [ -n "$last" ]; then
+            base="${last#v}"
+            count=$(git rev-list --count "$last..HEAD")
+            log=$(git log --format='%s%n%b' "$last..HEAD")
           else
-            echo "Releasing $tag"
+            # First release: use the version in the repo as is.
+            base=$(node -p "require('./src-tauri/tauri.conf.json').version")
+            count=$(git rev-list --count HEAD)
+            log=""
           fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "release=$release" >> "$GITHUB_OUTPUT"
+          IFS=. read -r major minor patch <<< "$base"
+          if [ -z "$last" ]; then
+            next="$base"; why="first release"
+          elif printf '%s\n' "$log" | grep -qE '^[A-Za-z]+(\([^)]*\))?!:|BREAKING[ -]CHANGE'; then
+            if [ "$major" = 0 ]; then next="0.$((minor + 1)).0"; why="breaking change (minor while 0.x)"
+            else next="$((major + 1)).0.0"; why="breaking change"; fi
+          elif printf '%s\n' "$log" | grep -qE '^feat(\([^)]*\))?:'; then
+            next="$major.$((minor + 1)).0"; why="new feature"
+          else
+            next="$major.$minor.$((patch + 1))"; why="fixes and other changes"
+          fi
+          release=true
+          [ "$count" = 0 ] && release=false
+          {
+            echo "version=$next"
+            echo "tag=v$next"
+            echo "release=$release"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Version"
+            echo ""
+            echo "| Last release | Commits since | Next version | Why |"
+            echo "|---|---|---|---|"
+            echo "| ${last:-none} | $count | **v$next** | $why |"
+            echo ""
+            if [ "$release" = true ]; then echo "Releasing **v$next** from this commit."
+            else echo "No commits since $last, so nothing to release."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Release: $release, next v$next ($why), $count commit(s) since ${last:-the start}"
 
       - name: Install Linux system libraries
         run: |
@@ -94,7 +125,7 @@ jobs:
             const releases = await github.paginate(github.rest.repos.listReleases, context.repo);
             const existing = releases.find((r) => r.tag_name === tag);
             if (existing && !existing.draft) {
-              core.setFailed(`${tag} is already published. Bump the version in tauri.conf.json.`);
+              core.setFailed(`${tag} is already published, but no tag points at a commit before this one.`);
               return;
             }
             if (existing) {
@@ -171,6 +202,25 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - run: npm ci
+
+      # Only in this workspace; the repo keeps the version of the first release.
+      - name: Stamp version ${{ needs.test.outputs.version }}
+        shell: bash
+        env:
+          V: ${{ needs.test.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs"), v = process.env.V;
+            for (const f of ["src-tauri/tauri.conf.json", "package.json"]) {
+              const j = JSON.parse(fs.readFileSync(f, "utf8"));
+              j.version = v;
+              fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
+            }
+            const c = "Cargo.toml"; // [workspace.package], shared by every crate
+            const t = fs.readFileSync(c, "utf8").replace(/^version = ".*"$/m, `version = "${v}"`);
+            if (!t.includes(`version = "${v}"`)) throw new Error("No version line in Cargo.toml");
+            fs.writeFileSync(c, t);
+          '
 
       # Optional Developer ID signing and notarization. Each part turns on only when its
       # repository secrets are set (README, "Signing the macOS app"); without them the app is

@@ -260,27 +260,33 @@ GitHub release:
 - macOS: a universal `.dmg` (Apple silicon and Intel).
 - Linux, built on Ubuntu 22.04: `.deb`, `.rpm` and `.AppImage`.
 
-Releases are automatic. Every push to `master` runs the release workflow; when the version in
-`src-tauri/tauri.conf.json` has no `v<version>` tag yet and the tests and all three builds
-pass, it publishes the release and creates the tag. Pushes that don't change the version only
-run the tests. GitHub writes the release notes: the pull requests merged since the previous
-release ("What's Changed") and any new contributors.
+Releases are automatic. Every push to `master` runs the release workflow, and when the tests
+and all three builds pass it publishes a new release and creates its tag. GitHub writes the
+release notes: the pull requests merged since the previous release ("What's Changed") and any
+new contributors.
 
-To make a release:
+The version number is worked out from the commit messages since the last `v*` tag
+([conventional commits](https://www.conventionalcommits.org/)), so there's nothing to bump by
+hand:
 
-1. Bump the version in `src-tauri/tauri.conf.json` (and, to keep them in step, `package.json`
-   and `Cargo.toml`).
-2. Merge that to `master`. The release appears as `v<version>` once the builds finish.
+| Commits since the last release include               | Next version                       |
+| ---------------------------------------------------- | ---------------------------------- |
+| `type!:` (for example `feat!:`) or `BREAKING CHANGE` | major (minor while the major is 0) |
+| `feat:` or `feat(scope):`                            | minor                              |
+| anything else                                        | patch                              |
 
-You can also push a `v*` tag yourself (it must match the version) or run the **Release**
-workflow by hand from the Actions tab.
+A merged pull request counts by its title, so start PR titles with `feat:` for a new feature and
+`fix:` (or anything else) for a patch. The version is stamped into `tauri.conf.json`,
+`package.json` and `Cargo.toml` for the build only and isn't committed back; the tags are the
+source of truth, and the files keep the version of the first release. Each run's summary shows
+the last release, the next version and why. You can also run the **Release** workflow by hand
+from the Actions tab; it releases if there are commits since the last tag.
 
 The workflow first runs the tests and the UI build, then builds all three platforms into a draft
 release, and publishes it only when all three succeed and every installer listed above is on the
 draft. Each build also keeps its installers as artifacts of the workflow run (Actions tab), so
 they can be downloaded even when the release isn't published. If one fails, the draft stays
-unpublished and no tag is created; running the workflow again reuses the draft. A pushed tag
-that doesn't match the version stops the run at once.
+unpublished and no tag is created; running the workflow again reuses the draft.
 
 The macOS app is signed ad hoc (`signingIdentity` `-`), not with an Apple Developer ID, and
 isn't notarized, so Gatekeeper blocks it on the first launch. Open it once, then go to
