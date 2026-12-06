@@ -180,6 +180,31 @@ async fn checkout_tag(path: String, name: String) -> CommandResult<()> {
 }
 
 #[tauri::command]
+async fn create_tag(path: String, name: String, target: Option<String>, message: Option<String>) -> CommandResult<()> {
+    Ok(tags::create_tag(path, &name, target.as_deref(), message.as_deref())?)
+}
+
+#[tauri::command]
+async fn delete_tag(path: String, name: String) -> CommandResult<()> {
+    Ok(tags::delete_tag(path, &name)?)
+}
+
+#[tauri::command]
+async fn push_tag(path: String, name: String, remote: String) -> CommandResult<String> {
+    Ok(tags::push_tag(path, &name, &remote)?)
+}
+
+#[tauri::command]
+async fn push_all_tags(path: String, remote: String) -> CommandResult<String> {
+    Ok(tags::push_all_tags(path, &remote)?)
+}
+
+#[tauri::command]
+async fn delete_remote_tag(path: String, name: String, remote: String) -> CommandResult<String> {
+    Ok(tags::delete_remote_tag(path, &name, &remote)?)
+}
+
+#[tauri::command]
 async fn checkout_branch(path: String, name: String) -> CommandResult<()> {
     Ok(branches::checkout_branch(path, &name)?)
 }
@@ -395,6 +420,11 @@ pub fn run() {
             checkout_branch,
             list_tags,
             checkout_tag,
+            create_tag,
+            delete_tag,
+            push_tag,
+            push_all_tags,
+            delete_remote_tag,
             checkout_remote_branch,
             rename_branch,
             delete_branch,

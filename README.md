@@ -50,6 +50,12 @@ Status: v1 feature-complete, early. See [bugs.md](bugs.md) for known problems an
 - The left panel lists tags, newest first, with a filter. Double-click one
   to check it out (you're then not on a branch; Git calls this a detached HEAD), or right-click
   it to create a branch there.
+- **New** in the Tags section tags the current commit; right-click any commit in the graph and
+  choose **Create a tag here…** to tag that one. Add a message to make an annotated tag (what
+  release tools expect), and tick **Push it to origin** to share it straight away.
+- Right-click a tag to push it to a remote or delete it, here only or here and on the remote.
+  **Push all** pushes every tag the remote doesn't have yet. A remote that already has a
+  different tag with the same name is left alone and the app says so.
 
 **Remotes and stashes**
 
@@ -119,7 +125,7 @@ drop it there and confirm. You can also right-click a branch and choose **Merge 
 
 - **Local**: your branches. ⧉ marks a branch checked out in another worktree.
 - **Remotes**: one collapsible list per remote (origin, upstream, …).
-- **Tags**: double-click to check out.
+- **Tags**: double-click to check out; New to create; right-click to push or delete.
 - **Stashes**: shared by every worktree of the repository, which is why they aren't listed
   under a worktree.
 - **Worktrees**: every working folder of this repository; the open one is in blue.
