@@ -96,6 +96,8 @@ pub struct WorkingStatus {
     pub merging: bool,
     /// True while a cherry-pick has stopped on conflicts.
     pub cherry_picking: bool,
+    /// Set while a rebase has stopped (on conflicts, usually).
+    pub rebase: Option<crate::rebase::RebaseProgress>,
 }
 
 /// What a commit changed relative to its first parent (or everything, for a root commit).
@@ -137,6 +139,7 @@ pub fn working_status(path: impl AsRef<Path>) -> Result<WorkingStatus> {
         unstaged: file_changes(&unstaged_diff(&repo, None)?)?,
         merging: repo.state() == RepositoryState::Merge,
         cherry_picking: matches!(repo.state(), RepositoryState::CherryPick | RepositoryState::CherryPickSequence),
+        rebase: crate::rebase::progress(&repo),
     })
 }
 
@@ -353,6 +356,12 @@ pub fn commit_with(path: impl AsRef<Path>, message: &str, options: CommitOptions
     if matches!(repo.state(), RepositoryState::CherryPick | RepositoryState::CherryPickSequence) {
         return Err(git2::Error::from_str(
             "a cherry-pick is in progress; stage the resolved files and press Continue cherry-pick",
+        )
+        .into());
+    }
+    if crate::rebase::is_rebasing(&repo) {
+        return Err(git2::Error::from_str(
+            "a rebase is in progress; stage the resolved files and press Continue rebase",
         )
         .into());
     }

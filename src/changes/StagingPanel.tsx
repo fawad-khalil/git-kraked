@@ -6,8 +6,11 @@ import {
   WorkingStatus,
   abortMerge,
   abortCherryPick,
+  abortRebase,
   asCommandError,
   continueCherryPick,
+  continueRebase,
+  skipRebaseCommit,
   commit,
   commitDetails,
   getIdentity,
@@ -153,7 +156,45 @@ export function StagingPanel({ repoPath, status, headCommit, activeFile, onOpenF
     if (sure) run(() => abortCherryPick(repoPath), true);
   }
 
+  /** Rebase actions refresh even when they fail: a continue can stop again on the next commit. */
+  async function rebaseAction(action: () => Promise<unknown>) {
+    if (!(await run(action, true))) onChanged(true);
+  }
+
+  async function confirmSkip() {
+    const sure = await confirmDialog({
+      title: "Skip this commit?",
+      message: `${rebase?.commit ? `"${rebase.commit.summary}"` : "The commit that stopped"} is left out of the rebased branch, along with any conflict fixes made for it. The rest of the commits carry on.`,
+      confirmLabel: "Skip commit",
+      cancelLabel: "Keep resolving",
+      danger: true,
+    });
+    if (sure) rebaseAction(() => skipRebaseCommit(repoPath));
+  }
+
+  async function confirmAbortRebase() {
+    const sure = await confirmDialog({
+      title: "Abort the rebase?",
+      message: "The branch and your files go back to how they were before the rebase started, and any conflict fixes are lost.",
+      confirmLabel: "Abort rebase",
+      cancelLabel: "Keep going",
+      danger: true,
+    });
+    if (sure) rebaseAction(() => abortRebase(repoPath));
+  }
+
   const conflicted = status.unstaged.some((f) => f.kind === "conflicted");
+  const rebase = status.rebase;
+  // In a rebase Git's "ours" is the branch being rebased onto and "theirs" is your commit.
+  const sides = rebase
+    ? {
+        ours: { label: "Upstream", title: `Take the version from ${rebase.onto ?? "the branch you're rebasing onto"}` },
+        theirs: { label: "Mine", title: "Take the version from your commit being replayed" },
+      }
+    : {
+        ours: { label: "Ours", title: "Keep the current branch's version" },
+        theirs: { label: "Theirs", title: "Take the merged branch's version" },
+      };
 
   return (
     <div className="panel staging">
@@ -173,6 +214,38 @@ export function StagingPanel({ repoPath, status, headCommit, activeFile, onOpenF
               Continue cherry-pick
             </button>
             <button className="small" disabled={busy} onClick={confirmAbortPick}>
+              Abort
+            </button>
+          </span>
+        </div>
+      )}
+      {rebase && (
+        <div className="banner">
+          <p>
+            Rebasing {rebase.branch ?? "HEAD"}
+            {rebase.onto && ` onto ${rebase.onto}`}
+            {rebase.total > 0 && `, commit ${rebase.step} of ${rebase.total}`}
+            {rebase.commit && (
+              <>
+                : <strong>{rebase.commit.summary}</strong>
+              </>
+            )}
+            . For each conflicted file, take one side or fix it by hand and stage it, then continue. The commit keeps
+            its original message.
+          </p>
+          <span className="banner-actions">
+            <button
+              className="small primary"
+              disabled={busy || conflicted}
+              title={conflicted ? "Resolve the conflicted files first" : "Commit this one and replay the rest"}
+              onClick={() => rebaseAction(() => continueRebase(repoPath))}
+            >
+              Continue rebase
+            </button>
+            <button className="small" disabled={busy} title="Leave this commit out and carry on" onClick={confirmSkip}>
+              Skip
+            </button>
+            <button className="small" disabled={busy} onClick={confirmAbortRebase}>
               Abort
             </button>
           </span>
@@ -212,8 +285,8 @@ export function StagingPanel({ repoPath, status, headCommit, activeFile, onOpenF
           actions={(f) =>
             f.kind === "conflicted"
               ? [
-                  { label: "Ours", title: "Keep the current branch's version", run: () => run(() => resolveConflict(repoPath, f.path, "ours")) },
-                  { label: "Theirs", title: "Take the merged branch's version", run: () => run(() => resolveConflict(repoPath, f.path, "theirs")) },
+                  { ...sides.ours, run: () => run(() => resolveConflict(repoPath, f.path, "ours")) },
+                  { ...sides.theirs, run: () => run(() => resolveConflict(repoPath, f.path, "theirs")) },
                   { label: "Resolved", title: "Stage the file as you've edited it", run: () => run(() => stageFiles(repoPath, [f.path])) },
                 ]
               : [{ label: "Stage", run: () => run(() => stageFiles(repoPath, [f.path])) }]
@@ -250,7 +323,7 @@ export function StagingPanel({ repoPath, status, headCommit, activeFile, onOpenF
         />
       </Section>
 
-      {!status.cherryPicking && <section className="commit-box">
+      {!status.cherryPicking && !rebase && <section className="commit-box">
         <input
           placeholder="Summary"
           value={summary}

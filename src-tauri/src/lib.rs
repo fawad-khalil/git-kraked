@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gitkraked_core::{Error, History, HistoryRow, RepoSummary, branches, changes, cherry, clone, identity, remotes, stash, sync, tags, worktrees};
+use gitkraked_core::{Error, History, HistoryRow, RepoSummary, branches, changes, cherry, clone, identity, rebase, remotes, stash, sync, tags, worktrees};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
@@ -111,6 +111,21 @@ async fn continue_cherry_pick(path: String) -> CommandResult<String> {
 #[tauri::command]
 async fn abort_cherry_pick(path: String) -> CommandResult<()> {
     Ok(cherry::abort_cherry_pick(path)?)
+}
+
+#[tauri::command]
+async fn continue_rebase(path: String) -> CommandResult<String> {
+    Ok(rebase::continue_rebase(path)?)
+}
+
+#[tauri::command]
+async fn skip_rebase_commit(path: String) -> CommandResult<String> {
+    Ok(rebase::skip_rebase_commit(path)?)
+}
+
+#[tauri::command]
+async fn abort_rebase(path: String) -> CommandResult<()> {
+    Ok(rebase::abort_rebase(path)?)
 }
 
 // Git work runs in async commands so it stays off the main thread and the window keeps
@@ -378,6 +393,9 @@ pub fn run() {
             cherry_pick,
             continue_cherry_pick,
             abort_cherry_pick,
+            continue_rebase,
+            skip_rebase_commit,
+            abort_rebase,
             trust_repo,
             get_identity,
             set_identity,

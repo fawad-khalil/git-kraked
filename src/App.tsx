@@ -439,6 +439,7 @@ function App() {
             <BranchCapsule
               name={repo.headBranch}
               branch={branches?.local.find((b) => b.isHead)}
+              rebase={status?.rebase}
               onShowTree={() => setCenterView("branches")}
             />
           </span>

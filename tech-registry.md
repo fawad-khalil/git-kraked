@@ -42,6 +42,7 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
 | `stash.rs` | Stash save/apply/pop/drop, labels in the graph. |
 | `clone.rs` | `git clone --progress`, progress parsing, cancellation. |
 | `cherry.rs` | Pick candidates (`git cherry`), cherry-pick, continue, abort. |
+| `rebase.rs` | A rebase stopped on conflicts: progress (step, commit, onto), continue, skip, abort via `git rebase`. |
 | `worktrees.rs` | List/add/remove/prune worktrees via `git worktree`. |
 | `identity.rs` | Read and save `user.name` / `user.email` (repository or global); commit signatures. |
 | `remotes.rs` | Add a remote. |
@@ -127,9 +128,15 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
   (set when the app creates a branch, or via "Set as parent"); Git's reflog ("branch: Created
   from X" or "checkout: moving from X to name"); the nearest branch by shared history (topic
   branches only, trunks preferred); else `origin/HEAD`, main or master.
-- **Pull safety.** A rebase pull that conflicts is aborted so nothing changes. Merge pulls never
-  use `--autostash`. (They avoided it because merges were finished with libgit2, which never
-  restores Git's `MERGE_AUTOSTASH`; merges are now finished with `git commit`, which does.)
+- **Rebase conflicts.** A rebase pull or rebase pull-from that conflicts stays in progress; the
+  staging panel shows which commit stopped (from `rebase-merge/` and `REBASE_HEAD`) with
+  Continue, Skip and Abort, all run as `git rebase --continue/--skip/--abort` so Git's
+  autostash is restored. Conflict buttons say Upstream and Mine during a rebase, because Git's
+  "ours" is the branch being rebased onto. The app's commit box is hidden and `commit` refuses
+  while rebasing. A resolution that leaves nothing staged asks for Skip instead of continuing.
+- **Pull safety.** Merge pulls never use `--autostash`. (They avoided it because merges were
+  finished with libgit2, which never restores Git's `MERGE_AUTOSTASH`; merges are now finished
+  with `git commit`, which does.)
 - **Cherry-pick** applies picked commits oldest first; on conflicts it stays in progress with
   Continue and Abort; a pick that stops without conflicts is aborted.
 - **Worktrees.** Checkout refuses a branch that's open in another worktree before touching any
@@ -146,6 +153,10 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
 - Commits, amends and finished merges run `git commit`, so Git hooks run and signed commits
   (GPG or SSH) work. A hook that refuses shows its output, with "Commit without hooks".
 - A signing failure explains that `commit.gpgSign` is on and shows Git's message.
+
+### 2026-12-06 — Rebase conflicts
+- A rebase pull that conflicts no longer undoes itself: resolve the files, then Continue
+  rebase, Skip the commit or Abort. The branch badge shows "rebasing main (1/2)" meanwhile.
 
 ### 2026-12-06 — Bug fixes
 - Fixed: cherry-picking a merge commit failed; picks now pass `-m 1` when any picked commit is
