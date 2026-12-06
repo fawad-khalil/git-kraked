@@ -282,9 +282,31 @@ they can be downloaded even when the release isn't published. If one fails, the 
 unpublished and no tag is created; running the workflow again reuses the draft. A pushed tag
 that doesn't match the version stops the run at once.
 
-The macOS app is signed ad hoc (`signingIdentity` `-`), not with an Apple Developer ID, so
-macOS still warns on the first launch: right-click the app and choose Open. Windows installers
-aren't signed either, so SmartScreen may ask you to confirm.
+The macOS app is signed ad hoc (`signingIdentity` `-`), not with an Apple Developer ID, and
+isn't notarized, so Gatekeeper blocks it on the first launch. Open it once, then go to
+**System Settings › Privacy & Security** and click **Open Anyway** (on macOS 15 and later the
+old right-click › Open no longer works), or run
+`xattr -dr com.apple.quarantine /Applications/GitKraked.app`. Windows installers aren't signed
+either, so SmartScreen may ask you to confirm (**More info › Run anyway**). While the app is
+unsigned, each release's notes start with these steps.
+
+### Signing the macOS app
+
+The release workflow signs and notarizes the macOS build as soon as these repository secrets
+exist (Settings › Secrets and variables › Actions); nothing else needs to change. This needs a
+paid Apple Developer account.
+
+- To sign: `APPLE_CERTIFICATE` (your Developer ID Application certificate exported from Keychain
+  Access as a `.p12`, then `base64 -i cert.p12 | pbcopy`), `APPLE_CERTIFICATE_PASSWORD` (the
+  `.p12` password) and `APPLE_SIGNING_IDENTITY` (for example
+  `Developer ID Application: Your Name (TEAMID)`, from `security find-identity -v -p codesigning`).
+- To notarize, as well, either an App Store Connect API key: `APPLE_API_ISSUER`, `APPLE_API_KEY`
+  (the key ID) and `APPLE_API_KEY_P8` (the contents of the downloaded `.p8` file); or an Apple ID:
+  `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`.
+
+With only the signing secrets the app is signed but not notarized, and macOS still warns. The
+run's summary shows a warning saying which part is missing. Windows signing isn't set up yet;
+see the comment in `release.yml`.
 
 ## Layout
 
