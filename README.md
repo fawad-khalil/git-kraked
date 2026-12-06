@@ -54,6 +54,8 @@ Status: v1 feature-complete, early. See [bugs.md](bugs.md) for known problems an
 **Remotes and stashes**
 
 - Fetch, pull (merge or rebase) and push, using your own `git` and its credentials.
+- A rebase that hits conflicts pauses: resolve the files, then continue, skip that commit or
+  abort to put everything back.
 - **Pull from** brings any other branch into the current one; it suggests the parent branch.
 - Stash (untracked files included), pop, apply and delete stashes.
 
@@ -293,8 +295,7 @@ Planned in this order; open to change. Known problems are in [bugs.md](bugs.md).
 3. **Commits made with `git`**, so hooks and commit signing (GPG/SSH) work, matching what the
    `git` command does.
 4. **Conflict editor:** a three-way view to pick lines from each side, not just whole files.
-5. **Rebase in the app:** resolve rebase conflicts instead of aborting, then interactive
-   rebase (reorder, squash, reword, drop).
+5. **Interactive rebase** (reorder, squash, reword, drop).
 6. **File history and blame**, and search inside diffs.
 7. **Undo** for the last operation (checkout, merge, commit, branch delete) using Git's reflog.
 8. **Keyboard shortcuts** and a command palette.

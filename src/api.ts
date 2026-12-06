@@ -156,7 +156,32 @@ export interface WorkingStatus {
   merging: boolean;
   /** A cherry-pick stopped on conflicts. */
   cherryPicking: boolean;
+  /** Set while a rebase has stopped, usually on conflicts. */
+  rebase: RebaseProgress | null;
 }
+
+// Rebases that stop on conflicts. Mirrors crates/gitkraked-core/src/rebase.rs.
+
+export interface RebaseProgress {
+  /** The branch being rebased; null for a detached HEAD. */
+  branch: string | null;
+  /** What it's replayed onto: a branch name, else a short id. */
+  onto: string | null;
+  /** The commit being replayed (1-based) of `total`. */
+  step: number;
+  total: number;
+  /** The commit that stopped. */
+  commit: CommitInfo | null;
+}
+
+/** Commits the resolved commit and replays the rest; returns a summary. */
+export const continueRebase = (path: string) => invoke<string>("continue_rebase", { path });
+
+/** Drops the commit that stopped and replays the rest. */
+export const skipRebaseCommit = (path: string) => invoke<string>("skip_rebase_commit", { path });
+
+/** Puts the branch, files and stashed changes back as they were before the rebase. */
+export const abortRebase = (path: string) => invoke<void>("abort_rebase", { path });
 
 export const commitDetails = (path: string, id: string) =>
   invoke<CommitDetails>("commit_details", { path, id });

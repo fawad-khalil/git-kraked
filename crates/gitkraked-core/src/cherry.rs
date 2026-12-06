@@ -45,7 +45,7 @@ pub fn cherry_pick(path: impl AsRef<Path>, ids: &[String]) -> Result<String> {
         return Err(git2::Error::from_str("choose at least one commit to cherry-pick").into());
     }
     if repo.state() != RepositoryState::Clean {
-        return Err(git2::Error::from_str("finish or abort the merge or cherry-pick in progress first").into());
+        return Err(git2::Error::from_str("finish or abort the merge, rebase or cherry-pick in progress first").into());
     }
     let mut commits = ids
         .iter()

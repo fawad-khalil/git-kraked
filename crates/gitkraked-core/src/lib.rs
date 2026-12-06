@@ -10,6 +10,7 @@ pub mod cherry;
 pub mod clone;
 pub mod graph;
 pub mod identity;
+pub mod rebase;
 pub mod remotes;
 pub mod stash;
 pub mod sync;
