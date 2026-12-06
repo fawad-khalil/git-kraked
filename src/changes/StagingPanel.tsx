@@ -1,4 +1,4 @@
-import { confirmDialog } from "../ui/dialogs";
+import { chooseDialog, confirmDialog } from "../ui/dialogs";
 import { useEffect, useState } from "react";
 import { editIdentity, offerFix } from "../repos/fixes";
 import {
@@ -6,6 +6,7 @@ import {
   WorkingStatus,
   abortMerge,
   abortCherryPick,
+  asCommandError,
   continueCherryPick,
   commit,
   commitDetails,
@@ -17,6 +18,25 @@ import {
 import { Section } from "../ui/Section";
 import { FileList } from "./FileList";
 import { FileViewToggle } from "./FileViewToggle";
+
+/** Thrown by an action the user called off; `run` stops without showing an error. */
+const CANCELLED = Symbol("cancelled");
+
+/** Shows what a refusing hook printed; resolves true to commit again without hooks. */
+async function askToSkipHooks(hook: string, output: string): Promise<boolean> {
+  const choice = await chooseDialog<"close" | "skip">({
+    title: `The ${hook} hook stopped the commit`,
+    message: output.trim() || `The ${hook} hook failed without printing anything.`,
+    tone: "error",
+    copyable: true,
+    dismissValue: "close",
+    actions: [
+      { label: "Close", value: "close", primary: true },
+      { label: "Commit without hooks", value: "skip" },
+    ],
+  });
+  return choice === "skip";
+}
 
 interface Props {
   repoPath: string;
@@ -58,7 +78,7 @@ export function StagingPanel({ repoPath, status, headCommit, activeFile, onOpenF
           onChanged(committed);
           return true;
         } catch (e) {
-          if (!(await offerFix(e, repoPath)) || attempt >= 2) return false;
+          if (e === CANCELLED || !(await offerFix(e, repoPath)) || attempt >= 2) return false;
           reloadIdentity();
         }
       }
@@ -98,7 +118,20 @@ export function StagingPanel({ repoPath, status, headCommit, activeFile, onOpenF
 
   async function doCommit() {
     const message = description.trim() ? `${summary.trim()}\n\n${description.trim()}` : summary.trim();
-    if (await run(() => commit(repoPath, message, amend), true)) {
+    // Hooks run on every attempt until the user chooses to skip them after one refuses.
+    let skipHooks = false;
+    const attempt = async () => {
+      try {
+        await commit(repoPath, message, amend, skipHooks);
+      } catch (e) {
+        const error = asCommandError(e);
+        if (error.kind !== "hookFailed") throw e;
+        if (!(await askToSkipHooks(error.hook, error.output))) throw CANCELLED;
+        skipHooks = true;
+        await commit(repoPath, message, amend, true);
+      }
+    };
+    if (await run(attempt, true)) {
       setSummary("");
       setDescription("");
       setAmend(false);

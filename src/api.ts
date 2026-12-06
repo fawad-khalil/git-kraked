@@ -26,6 +26,8 @@ export type CommandError =
   | { kind: "noIdentity"; message: string }
   | { kind: "noRemote"; message: string }
   | { kind: "signIn"; message: string }
+  /** A Git hook such as pre-commit refused the commit; `output` is what it printed. */
+  | { kind: "hookFailed"; message: string; hook: string; output: string }
   | { kind: "other"; message: string };
 
 export function asCommandError(e: unknown): CommandError {
@@ -180,9 +182,12 @@ export const stageHunk = (path: string, file: string, hunk: number) =>
 export const unstageHunk = (path: string, file: string, hunk: number) =>
   invoke<void>("unstage_hunk", { path, file, hunk });
 
-/** Commits the staged changes (or amends HEAD) and returns the new commit id. */
-export const commit = (path: string, message: string, amend: boolean) =>
-  invoke<string>("commit", { path, message, amend });
+/**
+ * Commits the staged changes (or amends HEAD) with `git commit`, so hooks and signing apply,
+ * and returns the new commit id. `skipHooks` is `--no-verify`.
+ */
+export const commit = (path: string, message: string, amend: boolean, skipHooks = false) =>
+  invoke<string>("commit", { path, message, amend, skipHooks });
 
 // Branches. Mirrors crates/gitkraked-core/src/branches.rs.
 

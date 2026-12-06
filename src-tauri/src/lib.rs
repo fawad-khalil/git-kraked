@@ -17,6 +17,7 @@ enum CommandError {
     NoIdentity { message: String },
     NoRemote { message: String },
     SignIn { message: String },
+    HookFailed { message: String, hook: String, output: String },
     Other { message: String },
 }
 
@@ -28,6 +29,7 @@ impl From<Error> for CommandError {
             Error::NoIdentity => CommandError::NoIdentity { message },
             Error::NoRemote => CommandError::NoRemote { message },
             Error::SignIn { .. } => CommandError::SignIn { message },
+            Error::HookFailed { hook, output } => CommandError::HookFailed { message, hook, output },
             Error::Git(_) => CommandError::Other { message },
         }
     }
@@ -155,8 +157,8 @@ async fn unstage_hunk(path: String, file: String, hunk: usize) -> CommandResult<
 }
 
 #[tauri::command]
-async fn commit(path: String, message: String, amend: bool) -> CommandResult<String> {
-    Ok(changes::commit(path, &message, amend)?)
+async fn commit(path: String, message: String, amend: bool, skip_hooks: bool) -> CommandResult<String> {
+    Ok(changes::commit_with(path, &message, changes::CommitOptions { amend, skip_hooks })?)
 }
 
 #[tauri::command]
