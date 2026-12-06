@@ -156,7 +156,8 @@ pub fn pull(path: impl AsRef<Path>, mode: PullMode) -> Result<String> {
 }
 
 /// Brings the latest commits from `parent` (a local or remote branch) into the current
-/// branch, fetching it first when it's a remote branch. Conflicts are handled as in [`pull`].
+/// branch. For a remote branch, its whole remote is fetched first (as Fetch does for every
+/// remote), so the other branches there don't go stale. Conflicts are handled as in [`pull`].
 pub fn pull_from(path: impl AsRef<Path>, parent: &str, mode: PullMode) -> Result<String> {
     let repo = discover(path.as_ref())?;
     let (branch, _) = current_branch(&repo)?;
@@ -165,8 +166,10 @@ pub fn pull_from(path: impl AsRef<Path>, parent: &str, mode: PullMode) -> Result
     }
     if let Ok(remote_branch) = repo.find_branch(parent, BranchType::Remote) {
         let remote = crate::branches::remote_of(&repo, &lossy(remote_branch.get().name_bytes()));
-        let short = parent.strip_prefix(&format!("{remote}/")).unwrap_or(parent);
-        git(&repo, &["fetch", &remote, short])?;
+        git(&repo, &["fetch", "--prune", &remote])?;
+        if repo.find_branch(parent, BranchType::Remote).is_err() {
+            return Err(git2::Error::from_str(&format!("{parent} was deleted on {remote}")).into());
+        }
     } else if repo.find_branch(parent, BranchType::Local).is_err() {
         return Err(git2::Error::from_str(&format!("there's no branch called {parent}")).into());
     }
@@ -306,6 +309,12 @@ mod tests {
         Repository::open(dir).unwrap().head().unwrap().target().unwrap().to_string()
     }
 
+    fn head_of(dir: &Path, branch: &str) -> String {
+        let repo = Repository::open(dir).unwrap();
+        let branch = repo.find_branch(branch, BranchType::Local).unwrap();
+        branch.get().target().unwrap().to_string()
+    }
+
     #[test]
     fn fetch_and_pull_bring_in_remote_commits() {
         let (_root, seed, mine) = setup();
@@ -374,6 +383,17 @@ mod tests {
         pull_from(&mine, "origin/main", PullMode::Merge).unwrap();
         assert!(mine.join("c.txt").exists());
         assert!(pull_from(&mine, "topic", PullMode::Merge).is_err());
+
+        // Other branches on the same remote are brought up to date too.
+        run(&seed, &["checkout", "-q", "-b", "other"]);
+        commit_file(&seed, "o.txt", "o\n");
+        run(&seed, &["push", "-q", "-u", "origin", "other"]);
+        run(&seed, &["checkout", "-q", "main"]);
+        commit_file(&seed, "d.txt", "d\n");
+        run(&seed, &["push", "-q"]);
+        pull_from(&mine, "origin/main", PullMode::Merge).unwrap();
+        let other = repo.find_branch("origin/other", BranchType::Remote).unwrap();
+        assert_eq!(other.get().target().unwrap().to_string(), self::head_of(&seed, "other"));
     }
 
     #[test]

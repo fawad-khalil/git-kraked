@@ -52,8 +52,13 @@ pub fn cherry_pick(path: impl AsRef<Path>, ids: &[String]) -> Result<String> {
         .map(|id| Ok(repo.find_commit(Oid::from_str(id)?)?))
         .collect::<Result<Vec<_>>>()?;
     commits.sort_by_key(|c| (c.committer().when().seconds(), c.time().seconds()));
+    // A merge commit's change is taken against its first parent (the branch it was merged
+    // into), as `git cherry-pick -m 1` does. Git accepts -m for ordinary commits too, so a
+    // mix of merges and ordinary commits can be picked in one go.
+    let mainline = commits.iter().any(|c| c.parent_count() > 1);
     let args = ["cherry-pick".to_owned()]
         .into_iter()
+        .chain(mainline.then(|| ["-m".to_owned(), "1".to_owned()]).into_iter().flatten())
         .chain(commits.iter().map(|c| c.id().to_string()))
         .collect::<Vec<_>>();
     let args = args.iter().map(String::as_str).collect::<Vec<_>>();
@@ -164,6 +169,25 @@ mod tests {
             summaries(dir.path(), "feature"),
             [("add d".into(), false), ("add c".into(), true), ("add b".into(), true)]
         );
+    }
+
+    #[test]
+    fn picks_a_merge_commit_with_other_commits() {
+        let dir = setup();
+        branches::create_branch(dir.path(), "feature", None, true).unwrap();
+        branches::create_branch(dir.path(), "topic", None, true).unwrap();
+        write(dir.path(), "t.txt", "t\n", "add t");
+        branches::checkout_branch(dir.path(), "feature").unwrap();
+        let plain = write(dir.path(), "f.txt", "f\n", "add f");
+        crate::sync::git(&git2::Repository::open(dir.path()).unwrap(), &["merge", "--no-ff", "--no-edit", "topic"])
+            .unwrap();
+        let merge = git2::Repository::open(dir.path()).unwrap().head().unwrap().target().unwrap().to_string();
+        branches::checkout_branch(dir.path(), "main").unwrap();
+
+        cherry_pick(dir.path(), &[merge, plain]).unwrap();
+        assert!(dir.path().join("f.txt").exists() && dir.path().join("t.txt").exists());
+        let repo = git2::Repository::open(dir.path()).unwrap();
+        assert_eq!(repo.state(), RepositoryState::Clean);
     }
 
     #[test]
