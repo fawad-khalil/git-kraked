@@ -266,6 +266,30 @@ export const abortMerge = (path: string) => invoke<void>("abort_merge", { path }
 export const resolveConflict = (path: string, file: string, side: "ours" | "theirs") =>
   invoke<void>("resolve_conflict", { path, file, side });
 
+// The three-way conflict editor. Mirrors crates/gitkraked-core/src/conflicts.rs.
+
+export type ConflictChunk =
+  | { kind: "same"; text: string }
+  | { kind: "conflict"; ours: string; base: string; theirs: string };
+
+export interface ConflictFile {
+  path: string;
+  /** False when that side deleted the file. */
+  oursExists: boolean;
+  theirsExists: boolean;
+  /** False when both sides added the file, so there's no common ancestor. */
+  hasBase: boolean;
+  /** Binary or not UTF-8: only a whole side can be taken. */
+  binary: boolean;
+  chunks: ConflictChunk[];
+}
+
+export const conflictFile = (path: string, file: string) => invoke<ConflictFile>("conflict_file", { path, file });
+
+/** Writes the resolved file and stages it. */
+export const saveResolution = (path: string, file: string, content: string) =>
+  invoke<void>("save_resolution", { path, file, content });
+
 // Fetch, pull, push (run through the `git` command) and stashes.
 
 export type PullMode = "merge" | "rebase";

@@ -8,6 +8,7 @@ pub mod branches;
 pub mod changes;
 pub mod cherry;
 pub mod clone;
+pub mod conflicts;
 pub mod graph;
 pub mod identity;
 pub mod rebase;

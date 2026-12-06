@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gitkraked_core::{Error, History, HistoryRow, RepoSummary, branches, changes, cherry, clone, identity, rebase, remotes, stash, sync, tags, worktrees};
+use gitkraked_core::{Error, History, HistoryRow, RepoSummary, branches, changes, cherry, clone, conflicts, identity, rebase, remotes, stash, sync, tags, worktrees};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
@@ -225,6 +225,16 @@ async fn abort_merge(path: String) -> CommandResult<()> {
 }
 
 #[tauri::command]
+async fn conflict_file(path: String, file: String) -> CommandResult<conflicts::ConflictFile> {
+    Ok(conflicts::conflict_file(path, &file)?)
+}
+
+#[tauri::command]
+async fn save_resolution(path: String, file: String, content: String) -> CommandResult<()> {
+    Ok(conflicts::save_resolution(path, &file, &content)?)
+}
+
+#[tauri::command]
 async fn resolve_conflict(path: String, file: String, side: branches::Side) -> CommandResult<()> {
     Ok(branches::resolve_conflict(path, &file, side)?)
 }
@@ -419,6 +429,8 @@ pub fn run() {
             merge_branch,
             abort_merge,
             resolve_conflict,
+            conflict_file,
+            save_resolution,
             fetch,
             pull,
             push,

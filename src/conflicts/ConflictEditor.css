@@ -1,0 +1,150 @@
+/* The three-way conflict editor in the centre pane. */
+
+.conflict-editor .diff-body {
+  padding: 8px 12px 24px;
+}
+
+.conflict-same {
+  margin: 0;
+  padding: 4px 8px;
+  font-family: ui-monospace, "Cascadia Code", Menlo, monospace;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.conflict-fold {
+  display: block;
+  margin: 2px 0;
+  padding: 0 6px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--inset);
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.conflict-block {
+  margin: 8px 0;
+  border: 1px solid var(--warning);
+  border-left-width: 4px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.conflict-block.resolved {
+  border-color: var(--border-strong);
+  border-left-color: var(--accent);
+}
+
+.conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--inset);
+}
+
+.conflict-actions .spacer {
+  flex: 1;
+}
+
+.conflict-state {
+  font-size: 12px;
+  color: var(--warning);
+}
+
+.conflict-state.done {
+  color: var(--accent);
+}
+
+.conflict-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.conflict-sides.with-base {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.conflict-side {
+  min-width: 0;
+  border-right: 1px solid var(--border);
+}
+
+.conflict-side:last-child {
+  border-right: none;
+}
+
+.conflict-side-title {
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.conflict-side pre {
+  margin: 0;
+  padding: 4px 0;
+  overflow-x: auto;
+}
+
+.conflict-line {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0 8px;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+  color: var(--text);
+  font-family: ui-monospace, "Cascadia Code", Menlo, monospace;
+  font-size: 12px;
+  text-align: left;
+  white-space: pre;
+}
+
+button.conflict-line {
+  cursor: pointer;
+}
+
+button.conflict-line:hover {
+  background: var(--hover);
+}
+
+button.conflict-line.picked {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.conflict-empty {
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.conflict-result {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 6px 8px;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--inset);
+  color: var(--text);
+  font-family: ui-monospace, "Cascadia Code", Menlo, monospace;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.conflict-whole p {
+  margin: 0 0 12px;
+}

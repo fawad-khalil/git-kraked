@@ -20,6 +20,7 @@ import {
 import { Section } from "../ui/Section";
 import { FileList } from "./FileList";
 import { FileViewToggle } from "./FileViewToggle";
+import { sideNames } from "../conflicts/merge";
 
 interface Props {
   repoPath: string;
@@ -28,12 +29,14 @@ interface Props {
   headCommit: string | null;
   activeFile?: { path: string; staged: boolean };
   onOpenFile: (file: string, staged: boolean) => void;
+  /** Opens the three-way editor for a conflicted file. */
+  onOpenConflict: (file: string) => void;
   /** Called after anything changes the index or HEAD, so the app can refresh. */
   onChanged: (committed: boolean) => void;
 }
 
 /** The right-hand panel for uncommitted work: unstaged and staged files and the commit box. */
-export function StagingPanel({ repoPath, status, headCommit, activeFile, onOpenFile, onChanged }: Props) {
+export function StagingPanel({ repoPath, status, headCommit, activeFile, onOpenFile, onOpenConflict, onChanged }: Props) {
   const [summary, setSummary] = useState("");
   const [description, setDescription] = useState("");
   const [amend, setAmend] = useState(false);
@@ -153,15 +156,11 @@ export function StagingPanel({ repoPath, status, headCommit, activeFile, onOpenF
   const conflicted = status.unstaged.some((f) => f.kind === "conflicted");
   const rebase = status.rebase;
   // In a rebase Git's "ours" is the branch being rebased onto and "theirs" is your commit.
-  const sides = rebase
-    ? {
-        ours: { label: "Upstream", title: `Take the version from ${rebase.onto ?? "the branch you're rebasing onto"}` },
-        theirs: { label: "Mine", title: "Take the version from your commit being replayed" },
-      }
-    : {
-        ours: { label: "Ours", title: "Keep the current branch's version" },
-        theirs: { label: "Theirs", title: "Take the merged branch's version" },
-      };
+  const names = sideNames(status);
+  const sides = {
+    ours: { label: names.ours.label, title: `Take ${names.ours.detail}` },
+    theirs: { label: names.theirs.label, title: `Take ${names.theirs.detail}` },
+  };
 
   return (
     <div className="panel staging">
@@ -248,10 +247,11 @@ export function StagingPanel({ repoPath, status, headCommit, activeFile, onOpenF
         <FileList
           files={status.unstaged}
           activePath={active(false)}
-          onOpen={(f) => onOpenFile(f.path, false)}
+          onOpen={(f) => (f.kind === "conflicted" ? onOpenConflict(f.path) : onOpenFile(f.path, false))}
           actions={(f) =>
             f.kind === "conflicted"
               ? [
+                  { label: "Edit", title: "Resolve it line by line in the conflict editor", run: () => onOpenConflict(f.path) },
                   { ...sides.ours, run: () => run(() => resolveConflict(repoPath, f.path, "ours")) },
                   { ...sides.theirs, run: () => run(() => resolveConflict(repoPath, f.path, "theirs")) },
                   { label: "Resolved", title: "Stage the file as you've edited it", run: () => run(() => stageFiles(repoPath, [f.path])) },
