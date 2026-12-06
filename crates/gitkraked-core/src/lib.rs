@@ -96,6 +96,13 @@ pub fn init_repo(path: impl AsRef<Path>) -> Result<RepoSummary> {
     summarize(&Repository::init(path)?)
 }
 
+/// Parses a full or abbreviated commit id in the repository's own hash format, so ids from
+/// SHA-256 repositories (64 hex characters) parse as well as SHA-1 ones. `Oid::from_str`
+/// always assumes SHA-1.
+pub(crate) fn parse_oid(repo: &Repository, id: &str) -> std::result::Result<git2::Oid, git2::Error> {
+    git2::Oid::from_str_ext(id, repo.object_format())
+}
+
 pub(crate) fn discover(path: &Path) -> Result<Repository> {
     Repository::discover(path).map_err(|e| match e.code() {
         git2::ErrorCode::Owner => Error::NotOwned {
@@ -645,5 +652,37 @@ mod tests {
     fn errors_outside_a_repo() {
         let dir = TempDir::new().unwrap();
         assert!(open_repo(dir.path()).is_err());
+    }
+
+    #[test]
+    fn opens_and_works_in_a_sha256_repository() {
+        let dir = TempDir::new().unwrap();
+        let mut opts = git2::RepositoryInitOptions::new();
+        opts.object_format(git2::ObjectFormat::Sha256);
+        let repo = Repository::init_opts(dir.path(), &opts).unwrap();
+        let mut config = repo.config().unwrap();
+        config.set_str("user.name", "Ada").unwrap();
+        config.set_str("user.email", "ada@example.com").unwrap();
+
+        std::fs::write(dir.path().join("a.txt"), "one\n").unwrap();
+        changes::stage_files(dir.path(), &["a.txt".to_owned()]).unwrap();
+        let first = changes::commit(dir.path(), "first", false).unwrap();
+        assert_eq!(first.len(), 64);
+        std::fs::write(dir.path().join("a.txt"), "one\ntwo\n").unwrap();
+        changes::stage_files(dir.path(), &["a.txt".to_owned()]).unwrap();
+        let second = changes::commit(dir.path(), "second", false).unwrap();
+
+        let summary = open_repo(dir.path()).unwrap();
+        assert_eq!(summary.head_commit.as_deref(), Some(second.as_str()));
+        let history = load_history(dir.path(), 10).unwrap();
+        assert_eq!(history.rows.len(), 2);
+        assert_eq!(history.rows[0].commit.parent_ids, vec![first.clone()]);
+
+        let details = changes::commit_details(dir.path(), &second).unwrap();
+        assert_eq!(details.files.len(), 1);
+        changes::commit_file_diff(dir.path(), &second, "a.txt").unwrap();
+        branches::create_branch(dir.path(), "from-first", Some(&first), false).unwrap();
+        let from_first = repo.find_branch("from-first", BranchType::Local).unwrap();
+        assert_eq!(from_first.get().target().unwrap().to_string(), first);
     }
 }
