@@ -11,10 +11,8 @@ the fix in [tech-registry.md](tech-registry.md).
 
 ## Limitations
 
-- **Git hooks don't run** for commits made in the app (they're written with libgit2). Merges
-  finished in the app and amends don't run hooks either. Operations that run `git` (pull,
-  cherry-pick, clone, worktrees) do run hooks.
-- **Commit signing** (GPG or SSH) isn't applied to commits made in the app.
+- **Signing keys with a passphrase** need a graphical prompt (pinentry-mac, Gpg4win, an SSH
+  agent); the app can't ask for the passphrase itself.
 - **Parent branch is a best guess** for branches not created in the app; it can be wrong.
   Right-click the right branch and choose "Set as parent of …".
 - **Tags can only be checked out**, not created, deleted or pushed, from the app yet.

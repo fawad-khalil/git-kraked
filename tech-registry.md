@@ -67,9 +67,16 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
 - **Clean-room.** Behaviour comes from Git's public documentation and observed `git`
   behaviour; nothing is taken from other Git clients.
 - **Two Git engines.** libgit2 for fast local reads and simple writes; the user's `git` for
-  fetch, pull, push, clone, cherry-pick, worktrees and `git cherry`, so credential helpers,
-  SSH config, proxies and Git's own sequencing apply. `git` runs with `GIT_TERMINAL_PROMPT=0`,
-  `GIT_EDITOR=true`, stdin closed and, on Windows, `CREATE_NO_WINDOW`.
+  commit, fetch, pull, push, clone, cherry-pick, worktrees and `git cherry`, so hooks, commit
+  signing, credential helpers, SSH config, proxies and Git's own sequencing apply. `git` runs with `GIT_TERMINAL_PROMPT=0`,
+  `GIT_EDITOR=true`, stdin closed and, on Windows, `CREATE_NO_WINDOW`. On macOS, Homebrew's
+  folders are added to `PATH` when missing, since an app opened from the Finder gets a bare one.
+- **Commits** run `git commit --file=- --cleanup=whitespace` (message on stdin, `#` lines kept),
+  so pre-commit, commit-msg and post-commit hooks run and `commit.gpgSign` (GPG or SSH) applies.
+  Git prints nothing of its own when a hook refuses, so a failure with a commit hook present is
+  reported as `HookFailed` with the hook's output; the UI shows it and offers "Commit without
+  hooks" (`--no-verify`). The app's own checks (message, staged files, conflicts, identity) still
+  run first for clearer messages.
 - **History.** Ordered TOPOLOGICAL|TIME; up to 200,000 commits loaded in the backend and paged
   to the UI 200 rows at a time; graph drawn on a canvas for visible rows only. A first-parent
   line joins an existing lane heading for the same commit, halving width on large repos.
@@ -127,9 +134,9 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
   autostash is restored. Conflict buttons say Upstream and Mine during a rebase, because Git's
   "ours" is the branch being rebased onto. The app's commit box is hidden and `commit` refuses
   while rebasing. A resolution that leaves nothing staged asks for Skip instead of continuing.
-- **Pull safety.** Merge pulls never
-  use `--autostash`: the app finishes merges with libgit2, which would never restore Git's
-  `MERGE_AUTOSTASH`.
+- **Pull safety.** Merge pulls never use `--autostash`. (They avoided it because merges were
+  finished with libgit2, which never restores Git's `MERGE_AUTOSTASH`; merges are now finished
+  with `git commit`, which does.)
 - **Cherry-pick** applies picked commits oldest first; on conflicts it stays in progress with
   Continue and Abort; a pick that stops without conflicts is aborted.
 - **Worktrees.** Checkout refuses a branch that's open in another worktree before touching any
@@ -141,6 +148,11 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
   mode, centre view) are per machine in localStorage.
 
 ## Change log
+
+### 2026-12-06 — Commits through `git`
+- Commits, amends and finished merges run `git commit`, so Git hooks run and signed commits
+  (GPG or SSH) work. A hook that refuses shows its output, with "Commit without hooks".
+- A signing failure explains that `commit.gpgSign` is on and shows Git's message.
 
 ### 2026-12-06 — Rebase conflicts
 - A rebase pull that conflicts no longer undoes itself: resolve the files, then Continue
