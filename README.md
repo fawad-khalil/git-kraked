@@ -39,7 +39,9 @@ Status: v1 feature-complete, early. See [bugs.md](bugs.md) for known problems an
 - Create, check out, rename, delete; check out remote branches as tracking branches.
 - Checkouts, merges and other Git operations show a loader and block clicks until the window
   has caught up, so nothing stale can be clicked.
-- Merge, with per-file "ours / theirs" conflict resolution.
+- Merge, with per-file "ours / theirs" conflict resolution, or a three-way conflict editor:
+  click a conflicted file to see each conflict's two sides and their common ancestor, then
+  take a side, both, or single lines, or type the result.
 - Cherry-pick a single commit (right-click it in the graph) or pick several from another
   branch's commits, with a filter.
 - The badge at the top right shows the current branch and the branch it came from, e.g.
@@ -300,15 +302,14 @@ Planned in this order; open to change. Known problems are in [bugs.md](bugs.md).
 2. **Tags in full:** create (lightweight or annotated), delete, push.
 3. **Commits made with `git`**, so hooks and commit signing (GPG/SSH) work, matching what the
    `git` command does.
-4. **Conflict editor:** a three-way view to pick lines from each side, not just whole files.
-5. **Interactive rebase** (reorder, squash, reword, drop).
-6. **File history and blame**, and search inside diffs.
-7. **Undo** for the last operation (checkout, merge, commit, branch delete) using Git's reflog.
-8. **Keyboard shortcuts** and a command palette.
-9. **A recent-repositories list** on the start screen, and tabs that keep their scroll
+4. **Interactive rebase** (reorder, squash, reword, drop).
+5. **File history and blame**, and search inside diffs.
+6. **Undo** for the last operation (checkout, merge, commit, branch delete) using Git's reflog.
+7. **Keyboard shortcuts** and a command palette.
+8. **A recent-repositories list** on the start screen, and tabs that keep their scroll
    position and selection when you switch back.
-10. **Installers and updates:** signed installers for each OS and automatic updates.
-11. **v2:** full WSL support (run Git inside WSL), submodules, Git LFS, hosting integrations
+9. **Installers and updates:** signed installers for each OS and automatic updates.
+10. **v2:** full WSL support (run Git inside WSL), submodules, Git LFS, hosting integrations
     (pull requests, issues).
 
 ## License

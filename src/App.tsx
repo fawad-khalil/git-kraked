@@ -32,6 +32,8 @@ import { BranchTreeView } from "./branches/BranchTreeView";
 import { CommitPanel } from "./changes/CommitPanel";
 import { DiffTarget, DiffView } from "./changes/DiffView";
 import { StagingPanel } from "./changes/StagingPanel";
+import { ConflictEditor } from "./conflicts/ConflictEditor";
+import { sideNames } from "./conflicts/merge";
 import { CloneDialog } from "./clone/CloneDialog";
 import { CherryPickDialog } from "./cherry/CherryPickDialog";
 import { SyncButtons } from "./sync/SyncButtons";
@@ -68,6 +70,8 @@ function App() {
   const [selection, setSelection] = useState<{ kind: "wip" } | { kind: "commit"; id: string } | null>(null);
   /** When set, the centre shows this diff instead of the graph. */
   const [diff, setDiff] = useState<DiffTarget | null>(null);
+  /** When set, the centre shows the conflict editor for this file (over any diff). */
+  const [conflict, setConflict] = useState<string | null>(null);
   // Bumped after any change so an open diff reloads.
   const [changeCount, setChangeCount] = useState(0);
   const [cloning, setCloning] = useState(false);
@@ -93,6 +97,13 @@ function App() {
       // Keep the last status; opening or loading history reports real problems.
     }
   }, []);
+
+  // Close the conflict editor once its file is resolved some other way (e.g. Ours or Theirs).
+  useEffect(() => {
+    if (conflict && status && !status.unstaged.some((f) => f.path === conflict && f.kind === "conflicted")) {
+      setConflict(null);
+    }
+  }, [conflict, status]);
 
   // Reopen the repository that was open last time.
   useEffect(() => {
@@ -180,6 +191,7 @@ function App() {
         // Clear the previous repository's lists so they never show under the new tab.
         setSelection({ kind: "wip" });
         setDiff(null);
+        setConflict(null);
         setHistory(null);
         setBranches(null);
         setStatus(null);
@@ -327,6 +339,7 @@ function App() {
     await refreshStatus(repo.path);
     if (committed) {
       setDiff(null);
+      setConflict(null);
       await load(repo.path);
     }
   }
@@ -583,7 +596,19 @@ function App() {
           {branches && <PaneResizer width={leftWidth} direction={1} min={160} max={520} onResize={setLeftWidth} />}
 
           <main className="center">
-            {diff ? (
+            {conflict && status ? (
+              <ConflictEditor
+                key={`${repo.path}\n${conflict}`}
+                repoPath={repo.path}
+                file={conflict}
+                sides={sideNames(status)}
+                onClose={() => setConflict(null)}
+                onSaved={() => {
+                  setConflict(null);
+                  onChanged();
+                }}
+              />
+            ) : diff ? (
               <DiffView
                 repoPath={repo.path}
                 target={diff}
@@ -663,7 +688,8 @@ function App() {
                 status={status}
                 headCommit={repo.headCommit}
                 activeFile={diff?.source === "working" ? { path: diff.file, staged: diff.staged } : undefined}
-                onOpenFile={(file, staged) => setDiff({ source: "working", file, staged })}
+                onOpenFile={(file, staged) => (setConflict(null), setDiff({ source: "working", file, staged }))}
+                onOpenConflict={setConflict}
                 onChanged={onChanged}
               />
             )}

@@ -42,6 +42,7 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
 | `stash.rs` | Stash save/apply/pop/drop, labels in the graph. |
 | `clone.rs` | `git clone --progress`, progress parsing, cancellation. |
 | `cherry.rs` | Pick candidates (`git cherry`), cherry-pick, continue, abort. |
+| `conflicts.rs` | The conflict editor's data: a conflicted file merged diff3-style (`git_merge_file`) and split into agreed and conflicting chunks; saving a resolution stages it. |
 | `rebase.rs` | A rebase stopped on conflicts: progress (step, commit, onto), continue, skip, abort via `git rebase`. |
 | `worktrees.rs` | List/add/remove/prune worktrees via `git worktree`. |
 | `identity.rs` | Read and save `user.name` / `user.email` (repository or global); commit signatures. |
@@ -55,6 +56,7 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
 | `api.ts` | Typed wrappers for every Tauri command. |
 | `prefs.ts` | `usePref`: small UI settings in localStorage, shared live between components. |
 | `graph/` | Virtualised canvas commit graph, resizable columns, filter. |
+| `conflicts/` | Three-way conflict editor; `merge.ts` (assembling the result, line picks, what ours and theirs mean now). |
 | `changes/` | File lists (list/tree), staging panel, commit panel, diff view (inline/split). |
 | `repos/` | Repository tabs and their labels; `fixes` (pop-ups that fix a missing remote, sign-in or name and email). |
 | `branches/` | Left panel, branch tree view, branch capsule, worktree dialog. |
@@ -134,6 +136,12 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
   autostash is restored. Conflict buttons say Upstream and Mine during a rebase, because Git's
   "ours" is the branch being rebased onto. The app's commit box is hidden and `commit` refuses
   while rebasing. A resolution that leaves nothing staged asks for Skip instead of continuing.
+- **Conflict editor.** Built from the index's three stages, not the file on disk, using
+  libgit2's file merge with diff3 output and 24-character markers so marker-like lines in the
+  file can't be misread. Agreed runs fold past 8 lines. Each conflict has Ours/Theirs (Upstream
+  and Mine in a rebase), both orders, Base, per-line picks (ours' picked lines, then theirs')
+  and a free-text result; saving needs every conflict decided. Binary files and delete/modify
+  conflicts offer whole sides only. Its styles live in `conflicts/ConflictEditor.css`.
 - **Pull safety.** Merge pulls never use `--autostash`. (They avoided it because merges were
   finished with libgit2, which never restores Git's `MERGE_AUTOSTASH`; merges are now finished
   with `git commit`, which does.)
@@ -160,6 +168,8 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
 ### 2026-12-06 — Rebase conflicts
 - A rebase pull that conflicts no longer undoes itself: resolve the files, then Continue
   rebase, Skip the commit or Abort. The branch badge shows "rebasing main (1/2)" meanwhile.
+- Three-way conflict editor: click a conflicted file (or its Edit button) during a merge,
+  rebase or cherry-pick.
 
 ### 2026-12-06 — Bug fixes
 - Fixed: cherry-picking a merge commit failed; picks now pass `-m 1` when any picked commit is
