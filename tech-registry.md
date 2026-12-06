@@ -156,6 +156,16 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
 - Three-way conflict editor: click a conflicted file (or its Edit button) during a merge,
   rebase or cherry-pick.
 
+### 2026-12-06 — Bug fixes
+- Fixed: cherry-picking a merge commit failed; picks now pass `-m 1` when any picked commit is
+  a merge, so it applies the change against the branch it was merged into.
+- Fixed: "Pull from" a remote branch now fetches its whole remote (with `--prune`), so the
+  other remote branches don't go stale.
+- Fixed: commits, branches and deletions made outside the app now show when the window
+  regains focus. Focus does a quick load, which only relabels unless history changed.
+- Fixed: a quick refresh kept commits that a ref deleted outside the app made unreachable;
+  `History::relabel` now asks for a full reload when any loaded row is unreachable.
+
 ### 2026-10-18 — Round 9
 - No remote: Fetch, Pull and Push offer "Add a remote…"; the Remotes section always shows,
   with an Add button. Pull in an empty repository checks out the remote's matching branch, and

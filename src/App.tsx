@@ -107,16 +107,27 @@ function App() {
     // Only on start.
   }, []);
 
-  // Pick up edits made in other programs when the window regains focus.
+  // The focus handler below is registered once per repository, so it reaches the latest
+  // `load` and busy state through refs rather than a stale closure.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+
+  // Pick up changes made in other programs (edits, commits, branches made or deleted) when
+  // the window regains focus. A quick load only relabels the graph unless commits were
+  // added or became unreachable, so this is cheap when nothing changed.
   useEffect(() => {
     if (!repo) return;
     const onFocus = () => {
-      refreshStatus(repo.path);
       setChangeCount((n) => n + 1);
+      // A running operation reloads when it finishes.
+      if (busyRef.current) return;
+      loadRef.current(repo.path, true);
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [repo, refreshStatus]);
+  }, [repo]);
 
   async function chooseRepo() {
     if (!isTauri()) {
