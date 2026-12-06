@@ -242,7 +242,8 @@ pub struct History {
 impl History {
     /// Updates the labels after refs moved without new commits, e.g. after a checkout,
     /// which is far quicker than walking history again. Returns false, changing nothing,
-    /// when a label points at a commit that isn't loaded; then reload with [`load_history`].
+    /// when a label points at a commit that isn't loaded, or when a loaded commit is no
+    /// longer reachable from any label (a ref was deleted); then reload with [`load_history`].
     pub fn relabel(&mut self, path: impl AsRef<Path>) -> Result<bool> {
         let repo = discover(path.as_ref())?;
         let mut labels = all_labels(&repo, path.as_ref())?;
@@ -250,6 +251,22 @@ impl History {
             self.rows.iter().enumerate().map(|(i, r)| (r.commit.id.as_str(), i)).collect();
         if !labels.keys().all(|id| rows.contains_key(id.as_str())) {
             return Ok(false);
+        }
+        // History is walked from the same refs that get labels, so every loaded row should be
+        // reachable from a labelled one. Rows come children first, so one pass marks them all.
+        let mut reached = vec![false; self.rows.len()];
+        for id in labels.keys() {
+            reached[rows[id.as_str()]] = true;
+        }
+        for i in 0..self.rows.len() {
+            if !reached[i] {
+                return Ok(false);
+            }
+            for parent in &self.rows[i].commit.parent_ids {
+                if let Some(&p) = rows.get(parent.as_str()) {
+                    reached[p] = true;
+                }
+            }
         }
         for row in &mut self.rows {
             row.refs = labels.remove(&row.commit.id).unwrap_or_default();
@@ -443,6 +460,34 @@ mod tests {
         let newer = commit(&repo, "newer", 3_000, &[tip]);
         repo.branch("main", &repo.find_commit(newer).unwrap(), true).unwrap();
         assert!(!history.relabel(dir.path()).unwrap());
+    }
+
+    #[test]
+    fn asks_for_a_reload_when_a_deleted_ref_leaves_commits_unreachable() {
+        let (dir, repo) = init();
+        let root = commit(&repo, "root", 1_000, &[]);
+        let tip = commit(&repo, "tip", 2_000, &[root]);
+        let side = commit(&repo, "side", 3_000, &[root]);
+        repo.branch("main", &repo.find_commit(tip).unwrap(), true).unwrap();
+        repo.branch("side", &repo.find_commit(side).unwrap(), true).unwrap();
+        repo.set_head("refs/heads/main").unwrap();
+        let mut history = load_history(dir.path(), 10).unwrap();
+        assert_eq!(history.rows.len(), 3);
+
+        // Moving HEAD between branches keeps every row reachable.
+        repo.set_head("refs/heads/side").unwrap();
+        assert!(history.relabel(dir.path()).unwrap());
+        repo.set_head("refs/heads/main").unwrap();
+        // Detaching HEAD on a commit and coming back is fine too.
+        repo.set_head_detached(root).unwrap();
+        assert!(history.relabel(dir.path()).unwrap());
+        repo.set_head("refs/heads/main").unwrap();
+        assert!(history.relabel(dir.path()).unwrap());
+
+        // Deleted outside the app: "side" is now unreachable and has to go.
+        repo.find_branch("side", git2::BranchType::Local).unwrap().delete().unwrap();
+        assert!(!history.relabel(dir.path()).unwrap());
+        assert_eq!(load_history(dir.path(), 10).unwrap().rows.len(), 2);
     }
 
     #[test]
