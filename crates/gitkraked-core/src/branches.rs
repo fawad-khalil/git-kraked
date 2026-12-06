@@ -112,7 +112,7 @@ pub fn list_branches(path: impl AsRef<Path>) -> Result<Branches> {
 pub fn create_branch(path: impl AsRef<Path>, name: &str, from: Option<&str>, checkout: bool) -> Result<()> {
     let repo = discover(path.as_ref())?;
     let commit = match from {
-        Some(id) => repo.find_commit(Oid::from_str(id)?)?,
+        Some(id) => repo.find_commit(crate::parse_oid(&repo, id)?)?,
         None => repo.head()?.peel_to_commit()?,
     };
     repo.branch(name, &commit, false)?;

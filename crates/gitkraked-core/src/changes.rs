@@ -103,7 +103,7 @@ pub struct WorkingStatus {
 /// What a commit changed relative to its first parent (or everything, for a root commit).
 pub fn commit_details(path: impl AsRef<Path>, id: &str) -> Result<CommitDetails> {
     let repo = discover(path.as_ref())?;
-    let commit = repo.find_commit(git2::Oid::from_str(id)?)?;
+    let commit = repo.find_commit(crate::parse_oid(&repo, id)?)?;
     let diff = commit_diff(&repo, &commit)?;
     let committer = commit.committer();
     Ok(CommitDetails {
@@ -118,7 +118,7 @@ pub fn commit_details(path: impl AsRef<Path>, id: &str) -> Result<CommitDetails>
 /// The diff of one file in a commit.
 pub fn commit_file_diff(path: impl AsRef<Path>, id: &str, file: &str) -> Result<FileDiff> {
     let repo = discover(path.as_ref())?;
-    let commit = repo.find_commit(git2::Oid::from_str(id)?)?;
+    let commit = repo.find_commit(crate::parse_oid(&repo, id)?)?;
     file_diff(&commit_diff(&repo, &commit)?, file)
 }
 

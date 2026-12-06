@@ -152,6 +152,11 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
   remote is never replaced (no force). Deleting from a remote deletes there first, then here.
 - **Worktrees.** Checkout refuses a branch that's open in another worktree before touching any
   file (libgit2 would otherwise change files and only then fail).
+- **SHA-256 repositories.** git2 is built with its `unstable-sha256` feature (libgit2's
+  experimental SHA-256 object support), so repos made with `git init --object-format=sha256`
+  open. Commit ids from the UI are parsed with `parse_oid`, which uses the repo's own hash
+  format; never use `Oid::from_str`, which always assumes SHA-1. Network work (fetch, pull,
+  push, clone) already runs through `git`, so it doesn't depend on libgit2's support.
 - **WSL.** v1 only offers "Trust this folder" (adds `safe.directory`). Full WSL support is v2.
 - **Window.** The page never scrolls; each pane scrolls. `dragDropEnabled: false` in
   `tauri.conf.json` so HTML drag and drop (drag-to-merge) works in WebView2 on Windows.
@@ -159,6 +164,10 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
   mode, centre view) are per machine in localStorage.
 
 ## Change log
+
+### 2026-12-06 — SHA-256 repositories
+- Repos using SHA-256 object ids now open and work (history, details, diffs, staging,
+  commits, branches, cherry-pick).
 
 ### 2026-12-06 — Commits through `git`
 - Commits, amends and finished merges run `git commit`, so Git hooks run and signed commits

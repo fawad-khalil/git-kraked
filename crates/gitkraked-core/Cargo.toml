@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-git2 = { version = "0.21", features = ["vendored-libgit2"] }
+git2 = { version = "0.21", features = ["vendored-libgit2", "unstable-sha256"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 

@@ -65,7 +65,7 @@ pub fn progress(repo: &Repository) -> Option<RebaseProgress> {
 /// A branch at `id` (remote branches first, as a rebase pull replays onto the upstream),
 /// else its short id.
 fn describe_commit(repo: &Repository, id: &str) -> String {
-    let Ok(oid) = git2::Oid::from_str(id) else { return id.to_owned() };
+    let Ok(oid) = crate::parse_oid(repo, id) else { return id.to_owned() };
     for kind in [BranchType::Remote, BranchType::Local] {
         let Ok(branches) = repo.branches(Some(kind)) else { continue };
         for (branch, _) in branches.flatten() {

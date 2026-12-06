@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use git2::{Oid, RepositoryState};
+use git2::RepositoryState;
 use serde::Serialize;
 
 use crate::sync::git;
@@ -28,7 +28,7 @@ pub fn pick_candidates(path: impl AsRef<Path>, branch: &str, limit: usize) -> Re
         .rev()
         .filter_map(|line| {
             let (mark, id) = line.split_once(' ')?;
-            let commit = repo.find_commit(Oid::from_str(id.trim()).ok()?).ok()?;
+            let commit = repo.find_commit(crate::parse_oid(&repo, id.trim()).ok()?).ok()?;
             Some(PickCandidate { commit: commit_info(&commit), already_applied: mark == "-" })
         })
         .collect::<Vec<_>>();
@@ -49,7 +49,7 @@ pub fn cherry_pick(path: impl AsRef<Path>, ids: &[String]) -> Result<String> {
     }
     let mut commits = ids
         .iter()
-        .map(|id| Ok(repo.find_commit(Oid::from_str(id)?)?))
+        .map(|id| Ok(repo.find_commit(crate::parse_oid(&repo, id)?)?))
         .collect::<Result<Vec<_>>>()?;
     commits.sort_by_key(|c| (c.committer().when().seconds(), c.time().seconds()));
     // A merge commit's change is taken against its first parent (the branch it was merged
