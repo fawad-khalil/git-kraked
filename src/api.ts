@@ -385,5 +385,26 @@ export const listTags = (path: string) => invoke<Tag[]>("list_tags", { path });
 /** Checks out a tag's commit with HEAD detached. */
 export const checkoutTag = (path: string, name: string) => invoke<void>("checkout_tag", { path, name });
 
+/**
+ * Creates a tag on `target` (HEAD when null). A non-empty `message` makes it an annotated
+ * tag; without one it's lightweight.
+ */
+export const createTag = (path: string, name: string, target: string | null, message: string | null) =>
+  invoke<void>("create_tag", { path, name, target, message });
+
+/** Deletes a tag from this repository only. */
+export const deleteTag = (path: string, name: string) => invoke<void>("delete_tag", { path, name });
+
+/** Pushes one tag to a remote; refuses to replace a different tag of the same name there. */
+export const pushTag = (path: string, name: string, remote: string) =>
+  invoke<string>("push_tag", { path, name, remote });
+
+/** Pushes every tag to a remote, like `git push --tags`. */
+export const pushAllTags = (path: string, remote: string) => invoke<string>("push_all_tags", { path, remote });
+
+/** Deletes a tag from a remote; the local tag stays. */
+export const deleteRemoteTag = (path: string, name: string, remote: string) =>
+  invoke<string>("delete_remote_tag", { path, name, remote });
+
 /** Creates an empty repository in `path` (opens it if it already is one). */
 export const initRepo = (path: string) => invoke<RepoSummary>("init_repo", { path });

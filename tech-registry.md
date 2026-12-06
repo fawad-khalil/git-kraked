@@ -37,7 +37,7 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
 | `changes.rs` | Commit details, diffs, working status, staging files and hunks, commit/amend. |
 | `branches.rs` | List/create/checkout/rename/delete/merge branches, conflict sides, parent-branch detection. |
 | `sync.rs` | Fetch, pull, pull-from-branch, push via `git`; the shared `git_command` runner and error explanations. |
-| `tags.rs` | List tags; check one out with a detached HEAD. |
+| `tags.rs` | List tags; check one out with a detached HEAD; create (`git tag`), delete, push one or all, delete from a remote (`git push`). |
 | `ancestry.rs` | One history walk that answers ahead/behind for every pair of branch tips. |
 | `stash.rs` | Stash save/apply/pop/drop, labels in the graph. |
 | `clone.rs` | `git clone --progress`, progress parsing, cancellation. |
@@ -139,6 +139,9 @@ src/ (React UI)  ──invoke──▶  src-tauri/src/lib.rs (commands)  ──�
   with `git commit`, which does.)
 - **Cherry-pick** applies picked commits oldest first; on conflicts it stays in progress with
   Continue and Abort; a pick that stops without conflicts is aborted.
+- **Tags.** Created with `git tag` so `tag.gpgSign` and the user's identity config apply;
+  pushed with an explicit `refs/tags/<name>` refspec so a different tag of the same name on the
+  remote is never replaced (no force). Deleting from a remote deletes there first, then here.
 - **Worktrees.** Checkout refuses a branch that's open in another worktree before touching any
   file (libgit2 would otherwise change files and only then fail).
 - **WSL.** v1 only offers "Trust this folder" (adds `safe.directory`). Full WSL support is v2.

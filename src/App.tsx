@@ -16,6 +16,7 @@ import {
   listBranches,
   listStashes,
   listTags,
+  pushTag,
   listWorktrees,
   relabelHistory,
   checkoutBranch,
@@ -26,6 +27,7 @@ import {
   workingStatus,
 } from "./api";
 import { BranchPanel } from "./branches/BranchPanel";
+import { TagDialog } from "./tags/TagDialog";
 import { BranchTreeView } from "./branches/BranchTreeView";
 import { CommitPanel } from "./changes/CommitPanel";
 import { DiffTarget, DiffView } from "./changes/DiffView";
@@ -79,6 +81,8 @@ function App() {
   /** Open when choosing commits to cherry-pick; `branch` preselects the source. */
   const [cherry, setCherry] = useState<{ branch?: string } | null>(null);
   const [commitMenu, setCommitMenu] = useState<{ row: HistoryRow; x: number; y: number } | null>(null);
+  /** Open when creating a tag; `target` null means HEAD. */
+  const [newTag, setNewTag] = useState<{ target: string | null; label: string } | null>(null);
   /** The centre shows the commit graph or the branch tree. */
   const [centerView, setCenterView] = usePref<"commits" | "branches">("centerView", "commits");
 
@@ -495,6 +499,9 @@ function App() {
           {currentBranch && (
             <li onClick={() => (setCommitMenu(null), pickOne(commitMenu.row))}>Cherry-pick onto {currentBranch}</li>
           )}
+          <li onClick={() => (setCommitMenu(null), setNewTag({ target: commitMenu.row.commit.id, label: commitMenu.row.commit.shortId }))}>
+            Create a tag here…
+          </li>
           <li
             onClick={() => {
               setCommitMenu(null);
@@ -505,6 +512,25 @@ function App() {
             Copy commit id
           </li>
         </ul>
+      )}
+
+      {newTag && repo && (
+        <TagDialog
+          repoPath={repo.path}
+          target={newTag.target}
+          targetLabel={newTag.label}
+          remotes={[...new Set(branches?.remote.map((b) => b.remote) ?? [])]}
+          onClose={() => setNewTag(null)}
+          onCreated={(name, pushTo) => {
+            setNewTag(null);
+            if (pushTo)
+              runTask(`Pushing ${name}…`, async () => (await pushTag(repo.path, name, pushTo), `Created ${name} and pushed it to ${pushTo}.`), true);
+            else {
+              showNotice(`Created the tag ${name}.`);
+              load(repo.path, true);
+            }
+          }}
+        />
       )}
 
       {cloning && (
@@ -545,6 +571,7 @@ function App() {
               stashes={stashes}
               worktrees={worktrees}
               tags={tags}
+              onNewTag={() => setNewTag({ target: null, label: currentBranch ?? "the current commit" })}
               runTask={runTask}
               onCherryPick={(branch) => setCherry({ branch })}
               onOpenRepo={openPath}
