@@ -8,10 +8,6 @@ the fix in [tech-registry.md](tech-registry.md).
 | # | Problem | Where | Workaround |
 | --- | --- | --- | --- |
 | 1 | Cancelling a clone on Windows can leave a partly cloned folder if Windows still has files in it locked when the app tries to delete it. | `clone.rs` | Delete the folder by hand. |
-| 2 | A cherry-pick of a merge commit fails with Git's own "is a merge but no -m option was given" message. | `cherry.rs` | Pick the commits that were merged instead, or use `git cherry-pick -m 1` in a terminal. |
-| 3 | The commit graph doesn't notice commits made outside the app until Refresh; only the working changes refresh when the window regains focus. | `App.tsx` | Press Refresh. |
-| 4 | "Pull from" a remote branch fetches only that remote branch, so other remote branches stay stale until Fetch. | `sync.rs` | Press Fetch. |
-| 5 | After a quick refresh (e.g. checkout), the graph's lane layout isn't recomputed, so a commit that a deleted ref made unreachable can stay listed until Refresh. Deleting a branch always does a full reload, so this needs a ref removed outside the app. | `App.tsx` | Press Refresh. |
 
 ## Limitations
 
