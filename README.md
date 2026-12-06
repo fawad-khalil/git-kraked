@@ -260,31 +260,59 @@ GitHub release:
 - macOS: a universal `.dmg` (Apple silicon and Intel).
 - Linux, built on Ubuntu 22.04: `.deb`, `.rpm` and `.AppImage`.
 
-Releases are automatic. Every push to `master` runs the release workflow; when the version in
-`src-tauri/tauri.conf.json` has no `v<version>` tag yet and the tests and all three builds
-pass, it publishes the release and creates the tag. Pushes that don't change the version only
-run the tests. GitHub writes the release notes: the pull requests merged since the previous
-release ("What's Changed") and any new contributors.
+Releases are automatic. Every push to `master` runs the release workflow, and when the tests
+and all three builds pass it publishes a new release and creates its tag. GitHub writes the
+release notes: the pull requests merged since the previous release ("What's Changed") and any
+new contributors.
 
-To make a release:
+The version number is worked out from the commit messages since the last `v*` tag
+([conventional commits](https://www.conventionalcommits.org/)), so there's nothing to bump by
+hand:
 
-1. Bump the version in `src-tauri/tauri.conf.json` (and, to keep them in step, `package.json`
-   and `Cargo.toml`).
-2. Merge that to `master`. The release appears as `v<version>` once the builds finish.
+| Commits since the last release include               | Next version                       |
+| ---------------------------------------------------- | ---------------------------------- |
+| `type!:` (for example `feat!:`) or `BREAKING CHANGE` | major (minor while the major is 0) |
+| `feat:` or `feat(scope):`                            | minor                              |
+| anything else                                        | patch                              |
 
-You can also push a `v*` tag yourself (it must match the version) or run the **Release**
-workflow by hand from the Actions tab.
+A merged pull request counts by its title, so start PR titles with `feat:` for a new feature and
+`fix:` (or anything else) for a patch. The version is stamped into `tauri.conf.json`,
+`package.json` and `Cargo.toml` for the build only and isn't committed back; the tags are the
+source of truth, and the files keep the version of the first release. Each run's summary shows
+the last release, the next version and why. You can also run the **Release** workflow by hand
+from the Actions tab; it releases if there are commits since the last tag.
 
 The workflow first runs the tests and the UI build, then builds all three platforms into a draft
 release, and publishes it only when all three succeed and every installer listed above is on the
 draft. Each build also keeps its installers as artifacts of the workflow run (Actions tab), so
 they can be downloaded even when the release isn't published. If one fails, the draft stays
-unpublished and no tag is created; running the workflow again reuses the draft. A pushed tag
-that doesn't match the version stops the run at once.
+unpublished and no tag is created; running the workflow again reuses the draft.
 
-The macOS app is signed ad hoc (`signingIdentity` `-`), not with an Apple Developer ID, so
-macOS still warns on the first launch: right-click the app and choose Open. Windows installers
-aren't signed either, so SmartScreen may ask you to confirm.
+The macOS app is signed ad hoc (`signingIdentity` `-`), not with an Apple Developer ID, and
+isn't notarized, so Gatekeeper blocks it on the first launch. Open it once, then go to
+**System Settings › Privacy & Security** and click **Open Anyway** (on macOS 15 and later the
+old right-click › Open no longer works), or run
+`xattr -dr com.apple.quarantine /Applications/GitKraked.app`. Windows installers aren't signed
+either, so SmartScreen may ask you to confirm (**More info › Run anyway**). While the app is
+unsigned, each release's notes start with these steps.
+
+### Signing the macOS app
+
+The release workflow signs and notarizes the macOS build as soon as these repository secrets
+exist (Settings › Secrets and variables › Actions); nothing else needs to change. This needs a
+paid Apple Developer account.
+
+- To sign: `APPLE_CERTIFICATE` (your Developer ID Application certificate exported from Keychain
+  Access as a `.p12`, then `base64 -i cert.p12 | pbcopy`), `APPLE_CERTIFICATE_PASSWORD` (the
+  `.p12` password) and `APPLE_SIGNING_IDENTITY` (for example
+  `Developer ID Application: Your Name (TEAMID)`, from `security find-identity -v -p codesigning`).
+- To notarize, as well, either an App Store Connect API key: `APPLE_API_ISSUER`, `APPLE_API_KEY`
+  (the key ID) and `APPLE_API_KEY_P8` (the contents of the downloaded `.p8` file); or an Apple ID:
+  `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`.
+
+With only the signing secrets the app is signed but not notarized, and macOS still warns. The
+run's summary shows a warning saying which part is missing. Windows signing isn't set up yet;
+see the comment in `release.yml`.
 
 ## Layout
 
