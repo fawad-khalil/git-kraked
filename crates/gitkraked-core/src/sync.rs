@@ -115,10 +115,11 @@ pub fn fetch(path: impl AsRef<Path>) -> Result<()> {
     Ok(())
 }
 
-/// Pulls the current branch's upstream. A merge that conflicts is left in progress for
-/// the user to resolve; a rebase that conflicts is undone, leaving nothing changed.
+/// Pulls the current branch's upstream. A merge or rebase that conflicts is left in
+/// progress for the user to resolve (see [`crate::rebase`] for finishing a rebase).
 pub fn pull(path: impl AsRef<Path>, mode: PullMode) -> Result<String> {
     let repo = discover(path.as_ref())?;
+    refuse_mid_rebase(&repo)?;
     if let Some(branch) = unborn_branch(&repo) {
         return pull_into_empty(&repo, &branch);
     }
@@ -142,15 +143,7 @@ pub fn pull(path: impl AsRef<Path>, mode: PullMode) -> Result<String> {
     }
     match git(&repo, &args) {
         Ok(output) => Ok(output),
-        Err(e) if mode == PullMode::Rebase && repo.state() != git2::RepositoryState::Clean => {
-            // Conflicts mid-rebase: put everything back rather than leave a half-done rebase.
-            let _ = git(&repo, &["rebase", "--abort"]);
-            Err(git2::Error::from_str(&format!(
-                "Pulling with rebase hit conflicts, so nothing was changed. Pull with merge \
-                 instead to resolve them.\n\n{e}"
-            ))
-            .into())
-        }
+        Err(e) if mode == PullMode::Rebase => Err(crate::rebase::stopped(&repo, "Pulling with rebase", e)),
         Err(e) => Err(e),
     }
 }
@@ -160,6 +153,7 @@ pub fn pull(path: impl AsRef<Path>, mode: PullMode) -> Result<String> {
 /// remote), so the other branches there don't go stale. Conflicts are handled as in [`pull`].
 pub fn pull_from(path: impl AsRef<Path>, parent: &str, mode: PullMode) -> Result<String> {
     let repo = discover(path.as_ref())?;
+    refuse_mid_rebase(&repo)?;
     let (branch, _) = current_branch(&repo)?;
     if parent == branch {
         return Err(git2::Error::from_str("a branch can't pull from itself").into());
@@ -184,16 +178,22 @@ pub fn pull_from(path: impl AsRef<Path>, parent: &str, mode: PullMode) -> Result
              then commit to finish."
         ))
         .into()),
-        Err(e) if mode == PullMode::Rebase && repo.state() != git2::RepositoryState::Clean => {
-            let _ = git(&repo, &["rebase", "--abort"]);
-            Err(git2::Error::from_str(&format!(
-                "Rebasing onto {parent} hit conflicts, so nothing was changed. Use merge \
-                 instead to resolve them.\n\n{e}"
-            ))
-            .into())
+        Err(e) if mode == PullMode::Rebase => {
+            Err(crate::rebase::stopped(&repo, &format!("Rebasing onto {parent}"), e))
         }
         Err(e) => Err(e),
     }
+}
+
+/// During a rebase HEAD is detached, so pulling would only report "check out a branch".
+fn refuse_mid_rebase(repo: &Repository) -> Result<()> {
+    if crate::rebase::is_rebasing(repo) {
+        return Err(git2::Error::from_str(
+            "a rebase is in progress; continue or abort it under Working changes first",
+        )
+        .into());
+    }
+    Ok(())
 }
 
 /// Pushes the current branch. A branch with no upstream is pushed to its remote (or
@@ -397,15 +397,18 @@ mod tests {
     }
 
     #[test]
-    fn conflicting_rebase_pull_changes_nothing() {
+    fn conflicting_pulls_stay_in_progress() {
         let (_root, seed, mine) = setup();
         commit_file(&seed, "a.txt", "theirs\n");
         run(&seed, &["push", "-q"]);
         commit_file(&mine, "a.txt", "mine\n");
         let before = head(&mine);
 
+        // A rebase pull stops for the user to resolve; aborting it changes nothing.
         let err = pull(&mine, PullMode::Rebase).unwrap_err().to_string();
-        assert!(err.contains("nothing was changed"), "{err}");
+        assert!(err.contains("stopped on conflicts"), "{err}");
+        assert!(changes::working_status(&mine).unwrap().rebase.is_some());
+        crate::rebase::abort_rebase(&mine).unwrap();
         assert_eq!(head(&mine), before);
         assert_eq!(Repository::open(&mine).unwrap().state(), git2::RepositoryState::Clean);
 

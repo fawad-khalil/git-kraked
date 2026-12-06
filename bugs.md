@@ -28,8 +28,6 @@ the fix in [tech-registry.md](tech-registry.md).
 - **Filtered history shows dots only**, without the graph lines.
 - **Very wide graphs are clipped** at 320px unless the Graph column is widened by hand.
 - **History is capped at 200,000 commits** per repository.
-- **Rebase conflicts can't be resolved in the app:** a rebase pull or rebase pull-from that
-  conflicts is undone; pull with merge instead.
 - **WSL repositories** run Windows `git` over `\\wsl$` paths, which is slow and can fail;
   full WSL support is planned for v2.
 - **Clone progress** isn't shown for clones from a local folder path (Git doesn't report it).
